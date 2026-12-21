@@ -1,5 +1,6 @@
-// End-to-end walkthrough in a 390x844 phone viewport: aim, merge, COMBO, baffle pair, clear,
-// records, overflow game over and restart. Saves screenshots plus a .webm recording.
+// End-to-end walkthrough in a 390x844 phone viewport: aim, merge, COMBO, third-merge burst, shake,
+// baffle pair, clear, records, sound toggles, overflow game over and restart. Saves screenshots,
+// a silent .webm screen recording, and the game's own audio mix (audio.webm + events.json).
 // Usage: node scripts/e2e-demo.mjs [url] [outDir]   (CHROME_PATH overrides the browser)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -29,6 +30,18 @@ await ctx.addInitScript(() => {
     window.addEventListener('pointermove', (e) => { x = e.clientX; y = e.clientY; upd(); }, true);
     window.addEventListener('pointerdown', (e) => { x = e.clientX; y = e.clientY; down = true; upd(); }, true);
     window.addEventListener('pointerup', () => { down = false; upd(); }, true);
+    const key = document.createElement('div');
+    key.style.cssText = 'position:fixed;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 18px;border-radius:12px;' +
+      'background:rgba(40,28,16,0.78);color:#fff;font:700 18px system-ui;pointer-events:none;z-index:99999;opacity:0;transition:opacity .15s';
+    document.body.appendChild(key);
+    let hide = 0;
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Space') return;
+      key.textContent = '␣ 空格键 · 摇一摇';
+      key.style.opacity = '1';
+      clearTimeout(hide);
+      hide = setTimeout(() => (key.style.opacity = '0'), 1000);
+    }, true);
   });
 });
 const page = await ctx.newPage();
@@ -56,6 +69,35 @@ async function dropAt(x, { held, from = 296, y = 430, pause = 120 } = {}) {
   await page.waitForTimeout(pause);
   await page.mouse.up();
 }
+const t0 = Date.now();
+const marks = [];
+const mark = (name) => marks.push([name, (Date.now() - t0) / 1000]);
+async function startAudioCapture() {
+  await g(() => {
+    const stream = window.__starlightAudio.captureStream();
+    const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 128000 });
+    const chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.start(250);
+    window.__rec = { rec, chunks };
+  });
+  mark('audio-start');
+}
+async function saveAudio() {
+  const b64 = await g(() => new Promise((resolve) => {
+    const { rec, chunks } = window.__rec;
+    rec.onstop = async () => {
+      const buf = await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer();
+      let bin = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      resolve(btoa(bin));
+    };
+    rec.stop();
+  }));
+  fs.writeFileSync(path.join(out, 'audio.webm'), Buffer.from(b64, 'base64'));
+  fs.writeFileSync(path.join(out, 'events.json'), JSON.stringify(marks, null, 1));
+}
 const state = () => g(() => { const q = window.__starlight; return { score: q.score, combo: q.combo, pieces: q.pieces.length, over: q.over, cleared: q.cleared }; });
 
 await page.goto(url);
@@ -67,12 +109,15 @@ await ready();
 await force({ kind: 'single', colors: ['orange'] });
 await page.mouse.move(296 * s, 430 * s);
 await page.mouse.down();
+await startAudioCapture();
+mark('aim-drag');
 await glide(296, 110, 430, 18, 26);
 await shot('02-aim-drag');
 await glide(110, 470, 430, 22, 26);
 await glide(470, 565, 430, 8, 26);
 await page.waitForTimeout(150);
 await page.mouse.up();
+mark('drop');
 await page.waitForTimeout(330);
 await shot('03-falling');
 // orange sparkle + orange sparkle -> orange star, which then touches the orange star -> COMBO
@@ -82,8 +127,33 @@ await shot('04-merge');
 await page.waitForFunction(() => window.__starlight.combo >= 2, null, { timeout: 3000 }).catch(() => {});
 await page.waitForTimeout(200);
 await shot('05-combo');
+mark('combo');
 console.log('after combo', JSON.stringify(await state()));
 await page.waitForTimeout(900);
+
+// third merge: an orange hollow star dropped onto the one the COMBO just made bursts both
+const donut = await g(() => {
+  const q = window.__starlight;
+  const d = q.pieces.find((p) => p.color === 'orange' && p.tier === 2);
+  if (!d) return null;
+  q.addSingle('orange', 2, Math.min(520, Math.max(70, d.part.position.x)), 300);
+  return { x: d.part.position.x, y: d.part.position.y };
+});
+console.log('burst target', JSON.stringify(donut));
+const before = (await state()).score;
+await page.waitForFunction((b) => window.__starlight.score > b, before, { timeout: 4000 }).catch(() => {});
+mark('burst');
+await page.waitForTimeout(140);
+await shot('05b-third-merge-burst');
+console.log('after burst', JSON.stringify({ ...(await state()), maxTier: await g(() => Math.max(...window.__starlight.pieces.map((p) => p.tier))) }));
+await page.waitForTimeout(1400);
+
+// shake (Space stands in for shaking the phone)
+await page.keyboard.press('Space');
+mark('shake');
+await page.waitForTimeout(160);
+await shot('05c-shake');
+await page.waitForTimeout(1300);
 
 // linked pair tumbling onto the left striped baffle
 await dropAt(165, { held: { kind: 'pair', colors: ['teal', 'pink'] } });
@@ -113,6 +183,7 @@ for (let attempt = 0; attempt < 5 && !(await state()).cleared; attempt++) {
   await dropAt(target.x, { held: { kind: 'single', colors: [target.color] } });
   await page.waitForFunction(() => window.__starlight.cleared, null, { timeout: 1600 }).catch(() => {});
 }
+mark('win');
 await page.waitForTimeout(450);
 await shot('09-clear-celebration');
 await page.waitForSelector('#modal-win:not([hidden])', { timeout: 5000 });
@@ -134,21 +205,46 @@ await page.waitForTimeout(250);
 await page.click('#modal-records .primary');
 await page.waitForTimeout(500);
 
+// pause menu holds the sound switches; music off for a moment, then back on
+await page.hover('#btn-back');
+await page.waitForTimeout(250);
+await page.click('#btn-back');
+await page.waitForTimeout(500);
+await page.click('#tgl-music');
+mark('music-off');
+await page.waitForTimeout(300);
+await shot('11b-pause-sound-toggles');
+await page.waitForTimeout(1700);
+await page.click('#tgl-music');
+mark('music-on');
+await page.waitForTimeout(900);
+await page.hover('#modal-back .primary');
+await page.waitForTimeout(200);
+await page.click('#modal-back .primary');
+await page.waitForTimeout(500);
+
 // overflow: pile big pieces above the dashed line until the game ends
-await g(() => {
-  const q = window.__starlight;
-  const cs = ['orange', 'teal', 'pink', 'blue', 'purple'];
-  for (let i = 0; i < 12; i++) q.addSingle(cs[i % 5], 2 + (i % 2), 70 + (i % 4) * 150, 120 - Math.floor(i / 4) * 150);
-});
+for (let row = 0; row < 3; row++) {
+  await g((r) => {
+    const q = window.__starlight;
+    q.mergesEnabled = false; // keep the overflow pile intact; reset() turns merging back on
+    const cs = ['orange', 'teal', 'pink', 'blue', 'purple'];
+    for (let i = 0; i < 4; i++) q.addSingle(cs[(r * 4 + i) % 5], 2, 75 + i * 147, 245);
+  }, row);
+  await page.waitForTimeout(650);
+}
 await page.waitForFunction(() => window.__starlight.dangerOn, null, { timeout: 8000 }).catch(() => {});
+mark('warn');
 await page.waitForTimeout(400);
 await shot('12-danger-warning');
 await page.waitForSelector('#modal-over:not([hidden])', { timeout: 10000 });
+mark('lose');
 await page.waitForTimeout(500);
 await shot('13-game-over');
 await page.hover('#btn-again');
 await page.waitForTimeout(250);
 await page.click('#btn-again');
+mark('restart');
 await page.waitForTimeout(1200);
 await shot('14-restarted');
 console.log('after restart', JSON.stringify(await state()));
@@ -162,6 +258,8 @@ await page.click('#btn-restart');
 await page.waitForTimeout(900);
 console.log('after restart button', JSON.stringify(await state()));
 console.log('records', await page.evaluate(() => localStorage.getItem('starlight-challenge:records:v1')));
+await page.waitForTimeout(1500);
+await saveAudio();
 console.log('errors', JSON.stringify(errors));
 const video = page.video();
 await ctx.close();

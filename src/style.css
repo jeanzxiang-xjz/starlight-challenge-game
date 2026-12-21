@@ -324,6 +324,61 @@ button {
   color: #a07548;
 }
 
+.sound-toggles {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 12px 18px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fff3cf, #ffe7a8);
+  font-size: 18px;
+  font-weight: 700;
+  color: #7a4419;
+}
+
+.toggle .knob {
+  position: relative;
+  width: 50px;
+  height: 28px;
+  border-radius: 14px;
+  background: #e9c98f;
+  transition: background 0.2s ease;
+}
+
+.toggle .knob::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fffdf4;
+  box-shadow: 0 2px 4px rgba(120, 70, 20, 0.25);
+  transition: transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.toggle[aria-checked='true'] .knob {
+  background: #f29a3c;
+}
+
+.toggle[aria-checked='true'] .knob::after {
+  transform: translateX(22px);
+}
+
+.card .tip {
+  margin: 0 0 20px;
+  font-size: 15px;
+  color: #b38657;
+}
+
 .card .close {
   position: absolute;
   right: 18px;

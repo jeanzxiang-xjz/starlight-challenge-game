@@ -12,6 +12,7 @@ import {
   PAIR_CHANCE,
   PAIR_OFFSET,
   SEED_PILE,
+  SHAKE_COOLDOWN_MS,
   TARGET_SCORE,
   TIERS,
   type ColorId,
@@ -166,6 +167,9 @@ export class Game {
     for (const x of [-60, DESIGN_W + 60]) {
       statics.push(material(Bodies.rectangle(x, 400, 120, 2400, { isStatic: true, label: 'wall' }), 0, 0.3));
     }
+
+    // invisible lid at the top of the play area so a hard shake can never fling stars out
+    statics.push(material(Bodies.rectangle(DESIGN_W / 2, LAYOUT.playTop - 60, DESIGN_W + 240, 120, { isStatic: true, label: 'lid' }), 0, 0.2));
 
     for (const b of baffleGeometry()) {
       const body = Bodies.rectangle(b.cx, b.cy, b.len, b.thickness, {
@@ -418,6 +422,7 @@ export class Game {
     this.heldX = this.clampHeldX(this.heldTargetX);
     this.heldPop = 0.3;
     this.heldPopV = 0;
+    sfx.spawn();
   }
 
   heldExtent() {
@@ -435,11 +440,20 @@ export class Game {
     if (this.over || this.paused || y < LAYOUT.playTop) return false;
     this.aiming = true;
     this.heldTargetX = x;
+    this.lastAimTick = x;
+    if (this.held) sfx.pick();
     return true;
   }
 
+  private lastAimTick = 0;
+
   pointerMove(x: number) {
-    if (this.aiming) this.heldTargetX = x;
+    if (!this.aiming) return;
+    this.heldTargetX = x;
+    if (this.held && Math.abs(x - this.lastAimTick) > 26) {
+      this.lastAimTick = x;
+      sfx.aim(this.clampHeldX(x) / DESIGN_W);
+    }
   }
 
   pointerUp(x: number) {
@@ -506,7 +520,7 @@ export class Game {
       const support = pair.collision.supports[0] ?? pair.bodyA.position;
       if (pa) this.squash(pa, support, impact);
       if (pb) this.squash(pb, support, impact);
-      if (impact > 260 && (pa || pb)) sfx.bump(impact / 2200);
+      if (impact > 260 && (pa || pb)) sfx.bump(impact / 2200, Math.max(pa?.tier ?? 0, pb?.tier ?? 0));
     }
   }
 
@@ -582,7 +596,8 @@ export class Game {
 
     if (tier >= MAX_TIER) {
       this.effects.bigBurst(mx, my, color);
-      sfx.burst();
+      sfx.burst(this.combo);
+      this.nudgeAround(mx, my);
     } else {
       const np = this.addSingle(color, tier + 1, mx, my);
       const startR = TIERS[tier].radius;
@@ -599,11 +614,67 @@ export class Game {
       np.prevVx = (va.x + vb.x) * 30;
       np.prevVy = -72;
       this.effects.mergeBurst(mx, my, color, TIERS[tier + 1].radius, this.combo);
-      sfx.merge(tier, this.combo);
+      sfx.merge(tier + 1, this.combo);
     }
     if (this.combo >= 2) sfx.combo(this.combo);
     this.effects.score(mx, my - TIERS[Math.min(tier + 1, MAX_TIER)].radius * 0.6, points, this.combo, this.chainTotal);
     this.addScore(points);
+  }
+
+  /** Burst shockwave: a soft outward shove that fades with distance and barely lifts anything. */
+  private nudgeAround(x: number, y: number) {
+    const reach = 190;
+    for (const p of this.pieces) {
+      if (p.dead) continue;
+      const pos = p.part.position;
+      const dx = pos.x - x;
+      const dy = pos.y - y;
+      const d = Math.hypot(dx, dy);
+      if (d > reach || d < 1) continue;
+      const k = (1 - d / reach) * 3.2;
+      const owner = Game.owner(p);
+      const v = Body.getVelocity(owner);
+      Body.setVelocity(owner, { x: v.x + (dx / d) * k, y: v.y + Math.max(-0.8, (dy / d) * k) });
+      p.sqAngle = Math.atan2(dy, dx);
+      p.sqv += 1.5 * (1 - d / reach);
+    }
+  }
+
+  private lastShakeAt = -1e9;
+
+  /**
+   * Shake the box (device motion or Space). `strength` 0..1 scales the kick; every star gets its
+   * own random share and direction around `bias` (-1 left .. 1 right). The held piece is untouched.
+   */
+  shake(strength: number, bias = 0) {
+    if (this.paused || this.over || this.time - this.lastShakeAt < SHAKE_COOLDOWN_MS) return false;
+    this.lastShakeAt = this.time;
+    const s = Math.max(0.2, Math.min(1, strength));
+    const maxStep = 14 * s + 3;
+    for (const p of this.pieces) {
+      if (p.dead) continue;
+      const owner = Game.owner(p);
+      const jitter = 0.55 + Math.random() * 0.9;
+      const side = Math.max(-1, Math.min(1, bias * 0.6 + (Math.random() * 2 - 1)));
+      const kx = side * 10 * s * jitter;
+      const ky = -(4 + Math.random() * 8) * s * jitter;
+      const v = Body.getVelocity(owner);
+      let nx = v.x + kx;
+      let ny = v.y + ky;
+      const m = Math.hypot(nx, ny);
+      if (m > maxStep) {
+        nx *= maxStep / m;
+        ny *= maxStep / m;
+      }
+      Body.setVelocity(owner, { x: nx, y: ny });
+      p.landed = true;
+      p.sqAngle = Math.atan2(ky, kx);
+      p.sqv += (2 + Math.random() * 3) * s;
+      p.tiltV += (Math.random() - 0.5) * 14 * s;
+    }
+    this.effects.shake = Math.max(this.effects.shake, 4 + 6 * s);
+    sfx.shake(s);
+    return true;
   }
 
   private addScore(points: number) {

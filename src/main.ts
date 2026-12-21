@@ -71,6 +71,7 @@ function restart() {
   runEntry = 'none';
   closeAll();
   game.reset();
+  sfx.restart();
 }
 
 // ---------------------------------------------------------------- modals
@@ -140,10 +141,12 @@ for (const m of Object.values(modals)) {
 }
 
 const click = (id: string, fn: () => void) =>
-  $(id).addEventListener('click', () => {
+  $(id).addEventListener('click', (e) => {
     sfx.unlock();
     sfx.click();
     fn();
+    // keep Space for shaking instead of re-pressing the last button
+    (e.currentTarget as HTMLElement).blur();
   });
 
 click('btn-records', () => openModal('records'));
@@ -158,6 +161,21 @@ click('btn-clear-records', () => {
   clearRecords();
   fillRecords();
 });
+
+const toggles = [
+  { el: $('tgl-music'), get: () => sfx.musicOn, set: (on: boolean) => sfx.setMusic(on) },
+  { el: $('tgl-sfx'), get: () => sfx.sfxOn, set: (on: boolean) => sfx.setSfx(on) },
+];
+for (const t of toggles) {
+  t.el.setAttribute('aria-checked', String(t.get()));
+  t.el.addEventListener('click', () => {
+    sfx.unlock();
+    t.set(!t.get());
+    t.el.setAttribute('aria-checked', String(t.get()));
+    sfx.click();
+    t.el.blur();
+  });
+}
 
 // ---------------------------------------------------------------- input
 
@@ -188,9 +206,81 @@ const release = (e: PointerEvent) => {
 };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
-window.addEventListener('keydown', () => sfx.unlock(), { once: true });
 document.addEventListener('visibilitychange', () => {
+  sfx.setHidden(document.hidden);
   if (document.hidden && !anyOpen() && !game.over) openModal('back');
+});
+
+// ---------------------------------------------------------------- shake (device motion / Space)
+
+type MotionPermission = { requestPermission?: () => Promise<'granted' | 'denied'> };
+
+function listenMotion() {
+  const grav = { x: 0, y: 0, z: 0 };
+  let primed = false;
+  window.addEventListener('devicemotion', (e) => {
+    let x: number;
+    let y: number;
+    let z: number;
+    const a = e.acceleration;
+    if (a && a.x !== null && a.y !== null && a.z !== null) {
+      x = a.x;
+      y = a.y;
+      z = a.z;
+    } else {
+      // no gravity-free reading: high-pass the raw accelerometer instead
+      const g = e.accelerationIncludingGravity;
+      if (!g || g.x === null || g.y === null || g.z === null) return;
+      if (!primed) {
+        Object.assign(grav, { x: g.x, y: g.y, z: g.z });
+        primed = true;
+      }
+      grav.x += (g.x - grav.x) * 0.1;
+      grav.y += (g.y - grav.y) * 0.1;
+      grav.z += (g.z - grav.z) * 0.1;
+      x = g.x - grav.x;
+      y = g.y - grav.y;
+      z = g.z - grav.z;
+    }
+    const mag = Math.hypot(x, y, z);
+    // a deliberate shake peaks well above 13 m/s^2; carrying or tilting the phone stays below
+    if (mag < 13) return;
+    game.shake((mag - 9) / 22, x / mag);
+  });
+}
+
+let motionAsked = false;
+/** iOS only allows asking from inside a user gesture, so this runs on the first touch. */
+function enableMotion() {
+  if (motionAsked || typeof DeviceMotionEvent === 'undefined') return;
+  motionAsked = true;
+  const ask = (DeviceMotionEvent as unknown as MotionPermission).requestPermission;
+  if (typeof ask !== 'function') {
+    listenMotion();
+    return;
+  }
+  ask
+    .call(DeviceMotionEvent)
+    .then((state) => {
+      if (state === 'granted') listenMotion();
+    })
+    .catch(() => undefined);
+}
+
+window.addEventListener(
+  'pointerdown',
+  () => {
+    sfx.unlock();
+    enableMotion();
+  },
+  { capture: true, once: true },
+);
+
+window.addEventListener('keydown', (e) => {
+  sfx.unlock();
+  if (e.code !== 'Space' || anyOpen()) return;
+  e.preventDefault();
+  if (!e.repeat) game.shake(0.55 + Math.random() * 0.35, Math.random() * 2 - 1);
 });
 
 // ---------------------------------------------------------------- layout
@@ -226,4 +316,4 @@ window.addEventListener('resize', layout);
 layout();
 game.start();
 
-(window as unknown as { __starlight: Game }).__starlight = game;
+Object.assign(window as unknown as Record<string, unknown>, { __starlight: game, __starlightAudio: sfx });
