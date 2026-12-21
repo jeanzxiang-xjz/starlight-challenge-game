@@ -213,71 +213,139 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- shake (device motion / Space)
 
+type MotionState = 'idle' | 'needs-permission' | 'asking' | 'listening' | 'active' | 'denied' | 'unsupported';
 type MotionPermission = { requestPermission?: () => Promise<'granted' | 'denied'> };
 
-function listenMotion() {
-  const grav = { x: 0, y: 0, z: 0 };
-  let primed = false;
-  window.addEventListener('devicemotion', (e) => {
-    let x: number;
-    let y: number;
-    let z: number;
-    const a = e.acceleration;
-    if (a && a.x !== null && a.y !== null && a.z !== null) {
-      x = a.x;
-      y = a.y;
-      z = a.z;
-    } else {
-      // no gravity-free reading: high-pass the raw accelerometer instead
-      const g = e.accelerationIncludingGravity;
-      if (!g || g.x === null || g.y === null || g.z === null) return;
-      if (!primed) {
-        Object.assign(grav, { x: g.x, y: g.y, z: g.z });
-        primed = true;
-      }
-      grav.x += (g.x - grav.x) * 0.1;
-      grav.y += (g.y - grav.y) * 0.1;
-      grav.z += (g.z - grav.z) * 0.1;
-      x = g.x - grav.x;
-      y = g.y - grav.y;
-      z = g.z - grav.z;
-    }
-    const mag = Math.hypot(x, y, z);
-    // a deliberate shake peaks well above 13 m/s^2; carrying or tilting the phone stays below
-    if (mag < 13) return;
-    game.shake((mag - 9) / 22, x / mag);
-  });
+/** Linear acceleration (m/s^2) that counts as a shake; walking or tilting the phone stays under it. */
+const SHAKE_THRESHOLD = 11;
+
+const motionApi = typeof DeviceMotionEvent === 'undefined' ? null : (DeviceMotionEvent as unknown as MotionPermission);
+const motionNeedsPermission = typeof motionApi?.requestPermission === 'function';
+let motionState: MotionState = !motionApi ? 'unsupported' : motionNeedsPermission ? 'needs-permission' : 'idle';
+
+const motionStatus = $('motion-status');
+const motionBtn = $<HTMLButtonElement>('btn-motion');
+const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+
+function renderMotion() {
+  const text: Record<MotionState, string> = {
+    idle: isTouchDevice ? '准备中…' : '电脑请按空格键',
+    'needs-permission': '需要授权才能感应摇动',
+    asking: '请在弹窗中点「允许」',
+    listening: '已开启，用力摇一摇试试',
+    active: '已开启',
+    denied: '未获授权：完全关闭浏览器后重新打开本页，再点「重新申请」',
+    unsupported: '此设备不支持，电脑请按空格键',
+  };
+  motionStatus.textContent = text[motionState];
+  motionStatus.dataset.state = motionState;
+  motionBtn.hidden = !(motionState === 'needs-permission' || motionState === 'denied');
+  motionBtn.textContent = motionState === 'denied' ? '重新申请' : '开启摇一摇';
 }
 
-let motionAsked = false;
-/** iOS only allows asking from inside a user gesture, so this runs on the first touch. */
-function enableMotion() {
-  if (motionAsked || typeof DeviceMotionEvent === 'undefined') return;
-  motionAsked = true;
-  const ask = (DeviceMotionEvent as unknown as MotionPermission).requestPermission;
-  if (typeof ask !== 'function') {
-    listenMotion();
+const grav = { x: 0, y: 0, z: 0 };
+let gravPrimed = false;
+
+function onMotion(e: DeviceMotionEvent) {
+  let mag = 0;
+  let dirX = 0;
+  let hasData = false;
+  const a = e.acceleration;
+  if (a && a.x !== null && a.y !== null && a.z !== null) {
+    hasData = true;
+    mag = Math.hypot(a.x, a.y, a.z);
+    dirX = a.x;
+  }
+  // some phones report no (or an all-zero) gravity-free reading: high-pass the raw one as well
+  const g = e.accelerationIncludingGravity;
+  if (g && g.x !== null && g.y !== null && g.z !== null) {
+    hasData = true;
+    if (!gravPrimed) {
+      Object.assign(grav, { x: g.x, y: g.y, z: g.z });
+      gravPrimed = true;
+    }
+    grav.x += (g.x - grav.x) * 0.12;
+    grav.y += (g.y - grav.y) * 0.12;
+    grav.z += (g.z - grav.z) * 0.12;
+    const hx = g.x - grav.x;
+    const hp = Math.hypot(hx, g.y - grav.y, g.z - grav.z);
+    if (hp > mag) {
+      mag = hp;
+      dirX = hx;
+    }
+  }
+  if (!hasData) return;
+  if (motionState !== 'active') {
+    motionState = 'active';
+    renderMotion();
+  }
+  if (mag < SHAKE_THRESHOLD) return;
+  game.shake((mag - 8) / 20, dirX / mag);
+}
+
+function listenMotion() {
+  if (motionState === 'listening' || motionState === 'active') return;
+  window.addEventListener('devicemotion', onMotion);
+  motionState = 'listening';
+  renderMotion();
+  // desktops expose the API but never deliver readings
+  window.setTimeout(() => {
+    if (motionState === 'listening' && !isTouchDevice) {
+      motionState = 'unsupported';
+      renderMotion();
+    }
+  }, 3000);
+}
+
+/** iOS: must run synchronously inside a click / touchend handler or Safari refuses without asking. */
+function requestMotion() {
+  if (!motionNeedsPermission || !(motionState === 'needs-permission' || motionState === 'denied')) return;
+  motionState = 'asking';
+  renderMotion();
+  let req: Promise<'granted' | 'denied'>;
+  try {
+    req = motionApi!.requestPermission!.call(DeviceMotionEvent);
+  } catch {
+    motionState = 'needs-permission';
+    renderMotion();
     return;
   }
-  ask
-    .call(DeviceMotionEvent)
-    .then((state) => {
-      if (state === 'granted') listenMotion();
+  req
+    .then((r) => {
+      if (r === 'granted') listenMotion();
+      else {
+        motionState = 'denied';
+        renderMotion();
+      }
     })
-    .catch(() => undefined);
+    .catch(() => {
+      // refused without a prompt (not a valid gesture): stay askable for the next tap
+      motionState = 'needs-permission';
+      renderMotion();
+    });
 }
 
-window.addEventListener(
-  'pointerdown',
-  () => {
-    sfx.unlock();
-    enableMotion();
-  },
-  { capture: true, once: true },
-);
+if (motionApi && !motionNeedsPermission) listenMotion();
+renderMotion();
+
+motionBtn.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.click();
+  requestMotion();
+  motionBtn.blur();
+});
+
+// Every real gesture retries: audio may need resuming (iOS suspends / interrupts it), and the
+// motion prompt is only accepted from touchend / click. Neither is locked after a failure.
+const onGesture = (e: Event) => {
+  sfx.unlock();
+  if ((e.type === 'touchend' || e.type === 'click') && motionState === 'needs-permission') requestMotion();
+};
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  window.addEventListener(type, onGesture, { capture: true, passive: true });
+}
 
 window.addEventListener('keydown', (e) => {
-  sfx.unlock();
   if (e.code !== 'Space' || anyOpen()) return;
   e.preventDefault();
   if (!e.repeat) game.shake(0.55 + Math.random() * 0.35, Math.random() * 2 - 1);
