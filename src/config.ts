@@ -74,7 +74,7 @@ export const PALETTE: Record<ColorId, Palette> = {
   purple: { base: '#a690ea', light: '#cfc2f7', deep: '#8169d9', glow: '#e2daf9' },
 };
 
-export type Shape = 'sparkle' | 'star' | 'donut' | 'crown';
+export type Shape = 'sparkle' | 'star' | 'donut';
 
 export interface TierDef {
   radius: number;
@@ -85,12 +85,12 @@ export interface TierDef {
   mergeScore: number;
 }
 
-// Tier 0-2 are exactly the three forms in the recording; tier 3 extends the chain.
+// The three forms in the recording. Merging two of the last tier (the third merge up the chain)
+// bursts instead of growing, so stars never outgrow the box.
 export const TIERS: TierDef[] = [
   { radius: 28, shape: 'sparkle', content: 0.78, mergeScore: 2 },
   { radius: 44, shape: 'star', content: 0.92, mergeScore: 4 },
-  { radius: 63, shape: 'donut', content: 0.92, mergeScore: 8 },
-  { radius: 80, shape: 'crown', content: 0.9, mergeScore: 16 },
+  { radius: 63, shape: 'donut', content: 0.92, mergeScore: 16 },
 ];
 export const MAX_TIER = TIERS.length - 1;
 
@@ -102,6 +102,7 @@ export const DROP_COOLDOWN_MS = 520;
 export const MERGE_CHAIN_DELAY_MS = 420;
 export const DANGER_WARN_MS = 900;
 export const DANGER_LOSE_MS = 3200;
+export const SHAKE_COOLDOWN_MS = 1000;
 
 export interface SeedPiece {
   x: number;

@@ -33,7 +33,7 @@ function shapePath(ctx: Ctx, shape: Shape, R: number, begin = true) {
     sparklePath(ctx, 0, 0, R);
   } else {
     starPath(ctx, 0, R * 0.04, R, 0.57);
-    if (shape === 'donut' || shape === 'crown') pentagonHolePath(ctx, 0, R * 0.06, R * 0.3);
+    if (shape === 'donut') pentagonHolePath(ctx, 0, R * 0.06, R * 0.3);
   }
 }
 
@@ -140,40 +140,9 @@ export function getPieceSprite(color: ColorId, tier: number, ppu: number): Sprit
   if (hit) return hit;
   const def = TIERS[tier];
   const R = def.radius * def.content;
-  const half = R * (def.shape === 'crown' ? 1.45 : 1.25);
+  const half = R * 1.25;
   const [canvas, ctx] = makeCanvas(half, q);
-  const p = PALETTE[color];
-
-  if (def.shape === 'crown') {
-    const aura = ctx.createRadialGradient(0, 0, R * 0.4, 0, 0, half);
-    aura.addColorStop(0, 'rgba(255,226,120,0.55)');
-    aura.addColorStop(0.6, 'rgba(255,214,110,0.22)');
-    aura.addColorStop(1, 'rgba(255,214,110,0)');
-    ctx.fillStyle = aura;
-    ctx.fillRect(-half, -half, half * 2, half * 2);
-  }
-  drawJelly(ctx, def.shape, R, p, q);
-  if (def.shape === 'crown') {
-    ctx.save();
-    ctx.lineWidth = R * 0.05;
-    ctx.strokeStyle = 'rgba(255,232,150,0.95)';
-    ctx.shadowColor = 'rgba(255,200,80,0.9)';
-    ctx.shadowBlur = R * 0.12 * q;
-    shapePath(ctx, 'crown', R);
-    ctx.stroke();
-    ctx.restore();
-    for (const [x, y, s] of [[R * 0.62, -R * 0.78, 0.2], [-R * 0.85, -R * 0.1, 0.14], [R * 0.9, R * 0.35, 0.12]]) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.beginPath();
-      sparklePath(ctx, 0, 0, R * s);
-      ctx.fillStyle = '#fff6cf';
-      ctx.shadowColor = 'rgba(255,210,90,1)';
-      ctx.shadowBlur = R * 0.1 * q;
-      ctx.fill();
-      ctx.restore();
-    }
-  }
+  drawJelly(ctx, def.shape, R, PALETTE[color], q);
   const sprite = { canvas, half };
   cache.set(key, sprite);
   return sprite;
