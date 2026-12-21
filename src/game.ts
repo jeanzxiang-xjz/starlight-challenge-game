@@ -465,7 +465,9 @@ export class Game {
       p.bornAt = this.time;
       p.pop = 1.06;
     }
-    Body.setVelocity(Game.owner(spawned[0]), { x: (x - this.heldX) * 0.02, y: 1.2 });
+    // a whisper of the drag direction carries into the fall without hurting tap precision
+    const flick = Math.max(-0.6, Math.min(0.6, (x - this.heldX) * 0.006));
+    Body.setVelocity(Game.owner(spawned[0]), { x: flick, y: 1.2 });
     this.held = null;
     this.nextSpawnAt = this.time + DROP_COOLDOWN_MS;
     sfx.drop();
@@ -513,7 +515,7 @@ export class Game {
     if (impact < 60) return;
     const pos = p.part.position;
     const ang = Math.atan2(at.y - pos.y, at.x - pos.x);
-    const kick = Math.min(4.6, impact * 0.0044);
+    const kick = Math.min(5, impact * 0.0056);
     if (kick > Math.abs(p.sqv) * 0.6) p.sqAngle = ang;
     p.sqv += kick;
     p.tiltV += (Math.random() - 0.5) * kick * 3;
@@ -587,8 +589,9 @@ export class Game {
       Body.scale(np.part, startR / np.r, startR / np.r);
       this.slowSpin(np.part);
       np.r = startR;
-      np.pop = 0.62;
-      np.popv = 0;
+      // grows out of a point like the reference, overshooting elastically
+      np.pop = 0.25;
+      np.popv = 2;
       np.landed = true;
       np.bornAt = now;
       np.mergeReadyAt = now + MERGE_CHAIN_DELAY_MS;

@@ -201,10 +201,12 @@ export class Effects {
   }
 
   private drawScore(ctx: Ctx, p: Popup, width: number) {
+    // scales up in place, lingers, then drifts up a little as it fades (as in the reference)
     const k = p.t / 1.1;
-    const rise = 70 * (1 - Math.pow(1 - k, 2.2));
+    const rise = k < 0.6 ? 6 * k : 3.6 + 55 * (k - 0.6);
     const alpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-    const scale = k < 0.12 ? 0.6 + (k / 0.12) * 0.5 : k < 0.22 ? 1.1 - ((k - 0.12) / 0.1) * 0.1 : 1;
+    const grow = Math.min(1, p.t / 0.2);
+    const scale = grow < 1 ? 0.3 + 0.8 * Math.sin((grow * Math.PI) / 2) : 1.1 - Math.min(1, (p.t - 0.2) / 0.12) * 0.1;
     ctx.save();
     ctx.font = `800 27px ${FONT_CN}`;
     const w = ctx.measureText(p.text).width;
