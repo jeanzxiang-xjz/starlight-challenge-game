@@ -31,6 +31,28 @@ const BPM = 104;
 const MUSIC_LEVEL = 0.1;
 const EIGHTH = 60 / BPM / 2;
 
+/** Half a second of 8 kHz silence as a WAV blob URL (keeps the iOS media session alive). */
+function silentWavUrl() {
+  const samples = 4000;
+  const buf = new ArrayBuffer(44 + samples);
+  const v = new DataView(buf);
+  const str = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + samples, true);
+  str(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  str(36, 'data');
+  v.setUint32(40, samples, true);
+  new Uint8Array(buf, 44).fill(128);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
 interface Prefs {
   music: boolean;
   sfx: boolean;
@@ -81,8 +103,21 @@ class SoftSynth {
     return this.prefs.sfx;
   }
 
-  /** Must be called from a user gesture; safe to call repeatedly. Starts the music once unlocked. */
+  get state(): string {
+    return this.ctx?.state ?? 'none';
+  }
+
+  /**
+   * Call from every user gesture (touchend / click / pointerup / keydown): iOS only lets audio
+   * start inside such a handler, and an iOS context can fall back to "suspended" or
+   * "interrupted" after a call or a trip to the background. Cheap once audio is running.
+   */
   unlock() {
+    this.bypassSilentSwitch();
+    if (this.ctx && this.ctx.state === 'running') {
+      this.startMusic();
+      return;
+    }
     try {
       if (!this.ctx) {
         const C: Ctor | undefined =
@@ -120,28 +155,71 @@ class SoftSynth {
         this.echo.connect(delay).connect(lp).connect(fb).connect(delay);
         lp.connect(this.musicDuck);
       }
-      if (this.ctx.state === 'suspended' && !this.hidden) void this.ctx.resume().catch(() => undefined);
+      if (!this.hidden) {
+        // a silent buffer started inside the gesture is what older iOS needs to open the output
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+        src.connect(this.ctx.destination);
+        src.start(0);
+        void this.ctx.resume().catch(() => undefined);
+      }
       this.startMusic();
     } catch {
-      this.ctx = null;
+      /* keep whatever context exists; the next gesture tries again */
     }
+  }
+
+  private silentEl: HTMLAudioElement | null = null;
+
+  /**
+   * The iPhone ring/silent switch mutes Web Audio unless the page's audio session plays like
+   * media. Safari 17+ exposes that directly; older iOS needs a looping silent <audio> element.
+   */
+  private bypassSilentSwitch() {
+    if ((!this.prefs.music && !this.prefs.sfx) || this.hidden) return;
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) {
+      try {
+        nav.audioSession.type = 'playback';
+      } catch {
+        /* unsupported value */
+      }
+      return;
+    }
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios) return;
+    if (!this.silentEl) {
+      const el = document.createElement('audio');
+      el.src = silentWavUrl();
+      el.loop = true;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.setAttribute('x-webkit-airplay', 'deny');
+      this.silentEl = el;
+    }
+    if (this.silentEl.paused) void this.silentEl.play().catch(() => undefined);
   }
 
   setMusic(on: boolean) {
     this.prefs.music = on;
     this.savePrefs();
+    if (!on && !this.prefs.sfx) this.silentEl?.pause();
+    if (on) this.bypassSilentSwitch();
     if (this.ctx && this.musicBus) this.musicBus.gain.setTargetAtTime(on ? MUSIC_LEVEL : 0, this.ctx.currentTime, 0.08);
   }
 
   setSfx(on: boolean) {
     this.prefs.sfx = on;
     this.savePrefs();
+    if (!on && !this.prefs.music) this.silentEl?.pause();
+    if (on) this.bypassSilentSwitch();
     if (this.ctx && this.sfxBus) this.sfxBus.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.03);
   }
 
   /** Silence everything while the page is in the background. */
   setHidden(hidden: boolean) {
     this.hidden = hidden;
+    if (hidden) this.silentEl?.pause();
     if (!this.ctx) return;
     if (hidden) void this.ctx.suspend().catch(() => undefined);
     else void this.ctx.resume().catch(() => undefined);

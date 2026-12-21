@@ -373,6 +373,51 @@ button {
   transform: translateX(22px);
 }
 
+.motion-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 12px 14px 12px 18px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fff3cf, #ffe7a8);
+  text-align: left;
+}
+
+.motion-row .label {
+  font-size: 18px;
+  font-weight: 700;
+  color: #7a4419;
+}
+
+.motion-row .status {
+  flex: 1;
+  min-width: 150px;
+  font-size: 15px;
+  color: #a07548;
+}
+
+.motion-row .status[data-state='active'],
+.motion-row .status[data-state='listening'] {
+  color: #3f9a58;
+  font-weight: 700;
+}
+
+.motion-row .mini {
+  padding: 8px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffb757, #f2902f);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 800;
+  box-shadow: 0 3px 8px rgba(220, 120, 30, 0.3);
+}
+
+.motion-row .mini[hidden] {
+  display: none;
+}
+
 .card .tip {
   margin: 0 0 20px;
   font-size: 15px;
