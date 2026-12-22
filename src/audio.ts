@@ -125,6 +125,13 @@ class SoftSynth {
         if (!C) return;
         const ctx = new C();
         this.ctx = ctx;
+        ctx.onstatechange = () => {
+          if (ctx.state === 'running' && this.pendingCue) {
+            const cue = this.pendingCue;
+            this.pendingCue = null;
+            if (performance.now() - cue.at < 1500) cue.play();
+          }
+        };
         const comp = ctx.createDynamicsCompressor();
         comp.threshold.value = -16;
         comp.ratio.value = 4;
@@ -170,6 +177,21 @@ class SoftSynth {
   }
 
   private silentEl: HTMLAudioElement | null = null;
+  private pendingCue: { play: () => void; at: number } | null = null;
+
+  /** Start-of-game jingle. The context is still resuming during the gesture that unlocks it, so wait for it. */
+  startCue() {
+    const play = () => {
+      if (!this.ready()) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+        this.blip({ f0: f * 0.75, f1: f, dur: 0.14, gain: 0.12, delay: i * 0.07, wobble: [18, 0.04] }),
+      );
+      this.blip({ f0: 1567.98, dur: 0.4, gain: 0.06, type: 'triangle', delay: 0.3 });
+      this.glitter(8, 0.5, 0.03, 0.3);
+    };
+    if (this.ctx?.state === 'running') play();
+    else this.pendingCue = { play, at: performance.now() };
+  }
 
   /**
    * The iPhone ring/silent switch mutes Web Audio unless the page's audio session plays like

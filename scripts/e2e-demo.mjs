@@ -1,4 +1,4 @@
-// End-to-end walkthrough in a 390x844 phone viewport: aim, merge, COMBO, third-merge burst, shake,
+// End-to-end walkthrough in a 390x844 phone viewport: start layer, aim, merge, COMBO, third-merge burst, shake,
 // baffle pair, clear, records, sound toggles, overflow game over and restart. Saves screenshots,
 // a silent .webm screen recording, and the game's own audio mix (audio.webm + events.json).
 // Usage: node scripts/e2e-demo.mjs [url] [outDir]   (CHROME_PATH overrides the browser)
@@ -102,6 +102,11 @@ const state = () => g(() => { const q = window.__starlight; return { score: q.sc
 
 await page.goto(url);
 await page.waitForTimeout(1400);
+await shot('00-start-layer');
+await page.hover('#btn-start');
+await page.waitForTimeout(250);
+await page.click('#btn-start');
+await page.waitForTimeout(700);
 await shot('01-initial');
 
 // aim: drag the held sparkle left and right along the launch line

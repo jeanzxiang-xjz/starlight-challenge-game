@@ -24,6 +24,8 @@ const modals = {
 type ModalName = keyof typeof modals;
 
 let scale = 1;
+/** The "tap to start" layer shown once per page load; it is the gesture that unlocks audio and motion. */
+let startShowing = true;
 let gameRef: Game | null = null;
 /** History entry state of the current run: none yet, opened by a clear, or finalized. */
 let runEntry: 'none' | 'open' | 'closed' = 'none';
@@ -77,7 +79,7 @@ function restart() {
 // ---------------------------------------------------------------- modals
 
 function anyOpen() {
-  return Object.values(modals).some((m) => !m.hidden);
+  return startShowing || Object.values(modals).some((m) => !m.hidden);
 }
 
 function openModal(name: ModalName) {
@@ -90,7 +92,7 @@ function openModal(name: ModalName) {
 
 function closeAll(resume = true) {
   for (const m of Object.values(modals)) m.hidden = true;
-  if (resume && !game.over) game.paused = false;
+  if (resume && !game.over && !startShowing) game.paused = false;
 }
 
 function fmtTime(t: number) {
@@ -322,7 +324,14 @@ function requestMotion() {
       // refused without a prompt (not a valid gesture): stay askable for the next tap
       motionState = 'needs-permission';
       renderMotion();
-    });
+    })
+    .finally(recoverAudio);
+}
+
+/** The iOS permission sheet interrupts audio; try to bring it back once the sheet closes (and again on the next tap). */
+function recoverAudio() {
+  sfx.unlock();
+  window.setTimeout(() => sfx.unlock(), 400);
 }
 
 if (motionApi && !motionNeedsPermission) listenMotion();
@@ -345,8 +354,31 @@ for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
   window.addEventListener(type, onGesture, { capture: true, passive: true });
 }
 
+// ---------------------------------------------------------------- start layer
+
+const startLayer = $('start-layer');
+game.paused = true;
+
+/** The tap on the start layer is the gesture that unlocks audio and asks for motion; it never reaches the board. */
+function beginGame(e: Event) {
+  if (!startShowing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  startShowing = false;
+  sfx.unlock();
+  requestMotion();
+  sfx.startCue();
+  startLayer.classList.add('leaving');
+  window.setTimeout(() => (startLayer.hidden = true), 320);
+  if (!Object.values(modals).some((m) => !m.hidden)) game.paused = false;
+}
+startLayer.addEventListener('click', beginGame);
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || anyOpen()) return;
+  if (startShowing && (e.code === 'Enter' || e.code === 'Space')) beginGame(e);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || anyOpen() || e.defaultPrevented) return;
   e.preventDefault();
   if (!e.repeat) game.shake(0.55 + Math.random() * 0.35, Math.random() * 2 - 1);
 });
