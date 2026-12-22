@@ -96,6 +96,13 @@ export const MERGE_CHAIN_DELAY_MS = 420;
 export const DANGER_WARN_MS = 900;
 export const DANGER_LOSE_MS = 3200;
 export const SHAKE_COOLDOWN_MS = 1000;
+/** 震一震 button: shorter presses are taps (power 1); charge then builds until SHAKE_FULL_MS. */
+export const SHAKE_TAP_MS = 250;
+export const SHAKE_FULL_MS = 850;
+/** Kick of a fully charged shake relative to a tap. */
+export const SHAKE_MAX_POWER = 1.9;
+/** Stars squash this long before the kick lifts them, so the shake reads as squash-and-bounce. */
+export const SHAKE_SQUASH_MS = 60;
 
 export interface SeedPiece {
   x: number;

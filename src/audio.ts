@@ -89,6 +89,7 @@ class SoftSynth {
   private echo: GainNode | null = null;
   private lastBump = 0;
   private lastAim = 0;
+  private chargeVoice: { osc: OscillatorNode; lfo: OscillatorNode; g: GainNode } | null = null;
   private prefs = loadPrefs();
   private hidden = false;
 
@@ -540,10 +541,65 @@ class SoftSynth {
     this.glitter(14, 0.7, 0.035, 0.12);
   }
 
-  /** Box shaken: a rattle of wobbling jelly, harder shakes rattle longer. */
+  /** 震一震 held past a tap: a soft hum that swells and quickens until full charge, then shivers in place. */
+  chargeStart(fullIn: number) {
+    this.chargeStop();
+    const ctx = this.ready();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(230, t);
+    osc.frequency.exponentialRampToValueAtTime(560, t + fullIn);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.setValueAtTime(8, t);
+    lfo.frequency.linearRampToValueAtTime(24, t + fullIn);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.45;
+    const trem = ctx.createGain();
+    trem.gain.value = 0.55;
+    lfo.connect(depth).connect(trem.gain);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.014, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.07, t + fullIn);
+    osc.connect(trem).connect(g).connect(this.sfxBus!);
+    osc.start(t);
+    lfo.start(t);
+    this.chargeVoice = { osc, lfo, g };
+  }
+
+  /** Full charge reached: a bright little ping. */
+  chargeFull() {
+    if (!this.ready()) return;
+    this.blip({ f0: 1318.51, f1: 1567.98, dur: 0.16, gain: 0.07, type: 'triangle' });
+    this.blip({ f0: 2093, dur: 0.22, gain: 0.035, delay: 0.05 });
+  }
+
+  chargeStop() {
+    const v = this.chargeVoice;
+    if (!v || !this.ctx) return;
+    this.chargeVoice = null;
+    const t = this.ctx.currentTime;
+    const gain = v.g.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => void };
+    if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(t);
+    else gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(0.0001, t, 0.02);
+    v.osc.stop(t + 0.15);
+    v.lfo.stop(t + 0.15);
+  }
+
+  /** 震一震 pressed while it is still cooling down: a muted tick. */
+  denied() {
+    if (!this.ready()) return;
+    this.blip({ f0: 320, f1: 250, dur: 0.09, gain: 0.05, type: 'triangle' });
+  }
+
+  /** Box shaken: a rattle of wobbling jelly, harder shakes rattle longer and land with a thump. */
   shake(strength: number) {
     if (!this.ready()) return;
     const s = Math.max(0.2, Math.min(1, strength));
+    if (s > 0.62) this.blip({ f0: 120, f1: 55, dur: 0.32, gain: 0.12 + 0.12 * (s - 0.62) });
     this.noise({ dur: 0.45, gain: 0.08 + 0.08 * s, freq: 320, type: 'lowpass', q: 0.8, tremolo: 13 });
     this.blip({ f0: 240, f1: 150, dur: 0.4, gain: 0.1 + 0.06 * s, wobble: [11, 0.14] });
     const n = 5 + Math.round(7 * s);

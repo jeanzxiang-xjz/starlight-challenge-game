@@ -58,24 +58,38 @@
           <span class="lt-goal" id="lt-goal">目标 80 分</span>
         </div>
 
-        <button class="restart" id="btn-restart">
-          <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true">
-            <path d="M5.3 9.2A7.6 7.6 0 1 1 4.6 14" fill="none" stroke="#5a3517" stroke-width="2.4" stroke-linecap="round" />
-            <path d="M3.6 4.8 L5.2 9.6 L9.9 8" fill="none" stroke="#5a3517" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>重新开始</span>
-        </button>
+        <div class="bottom-bar" id="bottom-bar">
+          <button class="restart" id="btn-restart" aria-label="重新开始" title="重新开始">
+            <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
+              <path d="M5.3 9.2A7.6 7.6 0 1 1 4.6 14" fill="none" stroke="#9a6a3a" stroke-width="2.5" stroke-linecap="round" />
+              <path d="M3.6 4.8 L5.2 9.6 L9.9 8" fill="none" stroke="#9a6a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button class="shake-btn" id="btn-shake" aria-label="震一震：轻点小震，长按蓄力大震">
+            <span class="sb-cool" aria-hidden="true"></span>
+            <span class="sb-charge" aria-hidden="true"></span>
+            <span class="sb-face">
+              <svg class="sb-icon" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+                <rect x="10" y="5" width="12" height="22" rx="3.5" fill="#fff" />
+                <rect x="13" y="8.5" width="6" height="12" rx="1.4" fill="#f7a23f" opacity="0.55" />
+                <circle cx="16" cy="23.6" r="1.3" fill="#f39a35" />
+                <path d="M6.5 10.5 Q4.2 16 6.5 21.5 M3.2 8.5 Q0 16 3.2 23.5 M25.5 10.5 Q27.8 16 25.5 21.5 M28.8 8.5 Q32 16 28.8 23.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              <span class="sb-label">震一震</span>
+            </span>
+          </button>
+        </div>
 
         <div class="start-layer" id="start-layer">
           <div class="start-card">
             <svg class="start-star" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" /></svg>
             <h2>星光挑战</h2>
-            <p class="sub">开启音效与摇一摇，体验更佳</p>
+            <p class="sub">开启音效，体验更佳</p>
             <button class="start-btn" id="btn-start">
               <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
               <span>开始游戏</span>
             </button>
-            <p class="start-hint">♪ 背景音乐 · 摇晃手机晃动星星</p>
+            <p class="start-hint">♪ 背景音乐 · 长按「震一震」蓄力大震</p>
           </div>
         </div>
 
@@ -137,16 +151,11 @@
                 <span class="label">音效</span><span class="knob"></span>
               </button>
             </div>
-            <div class="motion-row">
-              <span class="label">摇一摇</span>
-              <span class="status" id="motion-status"></span>
-              <button class="mini" id="btn-motion" hidden>开启摇一摇</button>
-            </div>
             <div class="level-pick">
               <span class="label">选关</span>
               <div class="chips" id="level-chips"></div>
             </div>
-            <p class="tip">小技巧：摇一摇手机（电脑按空格键）能晃动星星</p>
+            <p class="tip">小技巧：轻点「震一震」小震，长按蓄力大震（电脑按空格键）</p>
             <div class="actions">
               <button class="ghost" id="btn-back-restart">重玩本关</button>
               <button class="primary" data-close>继续游戏</button>

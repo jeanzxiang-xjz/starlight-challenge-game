@@ -12,7 +12,7 @@ interface Particle {
   max: number;
   size: number;
   color: string;
-  kind: 'spark' | 'dot' | 'ring' | 'flash';
+  kind: 'spark' | 'dot' | 'ring' | 'flash' | 'wave';
   rot: number;
   vr: number;
   gravity: number;
@@ -28,6 +28,7 @@ interface Popup {
 
 const SPARK_COLORS = ['#fff3b0', '#ffd75e', '#ffffff', '#ffe9a0'];
 const RAINBOW = ['#ff8fb1', '#7fd6ff', '#ffd75e', '#a8f0c6', '#c6a8ff', '#ffb07a'];
+const DUST_COLORS = ['#f6dca4', '#fbe8bf', '#efc98a', '#fff6dc'];
 
 export const FONT_CN =
   '"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif';
@@ -91,6 +92,29 @@ export class Effects {
       this.add({ x, y, kind: 'ring', size: 30 + i * 20, max: 0.6 + i * 0.15, color: RAINBOW[i * 2], vx: 420 });
     }
     this.shake = 12;
+  }
+
+  /** Shake: sand dust and glitter kicked up from the ground plus a band of light sweeping upward. */
+  groundDust(points: [number, number][], power: number) {
+    const k = 0.7 + (power - 1) * 0.9;
+    for (const [x, y] of points) {
+      const isSpark = Math.random() < 0.35;
+      this.add({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 90,
+        vy: -(170 + Math.random() * 230) * k,
+        kind: isSpark ? 'spark' : 'dot',
+        size: isSpark ? 4 + Math.random() * 5 : 2.5 + Math.random() * 3.5,
+        color: isSpark ? SPARK_COLORS[(Math.random() * SPARK_COLORS.length) | 0] : DUST_COLORS[(Math.random() * DUST_COLORS.length) | 0],
+        max: 0.6 + Math.random() * 0.5,
+        gravity: 420,
+      });
+    }
+    const groundMid = points.reduce((s, [, y]) => s + y, 0) / Math.max(1, points.length);
+    for (let i = 0; i < (power > 1.45 ? 2 : 1); i++) {
+      this.add({ x: 296, y: groundMid - 30, vy: -(520 + 260 * (power - 1)) * (1 - i * 0.25), kind: 'wave', size: 9 + 5 * (power - 1), max: 0.6 + i * 0.12, color: i ? '#ffd27a' : '#fff4c8', rot: 0, vr: 0 });
+    }
   }
 
   twinkle(x: number, y: number) {
@@ -164,6 +188,17 @@ export class Effects {
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'wave') {
+        ctx.globalAlpha = (1 - k) * 0.55;
+        ctx.strokeStyle = p.color;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = p.size * (1 - k * 0.6);
+        ctx.shadowColor = 'rgba(255,214,120,0.8)';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(-300, 26);
+        ctx.quadraticCurveTo(0, -34, 300, 26);
+        ctx.stroke();
       } else if (p.kind === 'ring') {
         const r = p.size + p.vx * 0.25 * Math.sqrt(k);
         ctx.globalAlpha = (1 - k) * 0.8;

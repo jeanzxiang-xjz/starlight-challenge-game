@@ -3,6 +3,7 @@ import './style.css';
 import { DESIGN_H, DESIGN_W, LAYOUT, LEVELS } from './config';
 import { Game } from './game';
 import { sfx } from './audio';
+import { ShakeButton } from './shakeButton';
 import { clearRecords, loadRecords, recordAttempt, recordClear, setCurrentLevel, type Records } from './records';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -13,7 +14,7 @@ const canvas = $<HTMLCanvasElement>('game');
 const scoreEl = $('score');
 const scoreRow = scoreEl.parentElement!;
 const warnEl = $('warn');
-const restartBtn = $('btn-restart');
+const bottomBar = $('bottom-bar');
 const levelToast = $('level-toast');
 
 const modals = {
@@ -25,7 +26,7 @@ const modals = {
 type ModalName = keyof typeof modals;
 
 let scale = 1;
-/** The "tap to start" layer shown once per page load; it is the gesture that unlocks audio and motion. */
+/** The "tap to start" layer shown once per page load; it is the gesture that unlocks audio. */
 let startShowing = true;
 let gameRef: Game | null = null;
 let records: Records = loadRecords();
@@ -73,6 +74,8 @@ const game = new Game(
 );
 
 gameRef = game;
+
+const shakeBtn = new ShakeButton($<HTMLButtonElement>('btn-shake'), game, () => anyOpen());
 
 function fmtDuration(ms: number) {
   const sec = Math.max(0, Math.round(ms / 1000));
@@ -159,6 +162,7 @@ function openModal(name: ModalName) {
   modals[name].hidden = false;
   game.paused = true;
   game.pointerCancel();
+  shakeBtn.cancel();
 }
 
 function closeAll(resume = true) {
@@ -235,7 +239,7 @@ const click = (id: string, fn: () => void) =>
     sfx.unlock();
     sfx.click();
     fn();
-    // keep Space for shaking instead of re-pressing the last button
+    // keep Space for the shake button instead of re-pressing the last button
     (e.currentTarget as HTMLElement).blur();
   });
 
@@ -275,10 +279,14 @@ function toDesign(e: PointerEvent) {
   return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale };
 }
 
+/** Top of the bottom control bar in design px; the board only takes presses that start above it. */
+let barTop = LAYOUT.buttonY - 48;
+
 let activePointer: number | null = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (anyOpen() || activePointer !== null) return;
   const p = toDesign(e);
+  if (p.y >= barTop) return;
   if (game.pointerDown(p.x, p.y)) {
     activePointer = e.pointerId;
     canvas.setPointerCapture(e.pointerId);
@@ -297,150 +305,31 @@ const release = (e: PointerEvent) => {
 };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// The control bar is its own island: nothing pressed on it ever reaches the board.
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend']) {
+  bottomBar.addEventListener(type, (e) => e.stopPropagation());
+}
+for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
+  bottomBar.addEventListener(type, (e) => e.preventDefault());
+}
+bottomBar.addEventListener('pointerdown', (e) => {
+  // presses on the bar's empty space do nothing (and never start a text selection or scroll)
+  if (e.target === bottomBar) e.preventDefault();
+});
+
 document.addEventListener('visibilitychange', () => {
   sfx.setHidden(document.hidden);
+  if (document.hidden) shakeBtn.cancel();
   if (document.hidden && !anyOpen() && !game.over) openModal('back');
 });
+window.addEventListener('blur', () => shakeBtn.cancel());
+window.addEventListener('pagehide', () => shakeBtn.cancel());
 
-// ---------------------------------------------------------------- shake (device motion / Space)
-
-type MotionState = 'idle' | 'needs-permission' | 'asking' | 'listening' | 'active' | 'denied' | 'unsupported';
-type MotionPermission = { requestPermission?: () => Promise<'granted' | 'denied'> };
-
-/** Linear acceleration (m/s^2) that counts as a shake; walking or tilting the phone stays under it. */
-const SHAKE_THRESHOLD = 11;
-
-const motionApi = typeof DeviceMotionEvent === 'undefined' ? null : (DeviceMotionEvent as unknown as MotionPermission);
-const motionNeedsPermission = typeof motionApi?.requestPermission === 'function';
-let motionState: MotionState = !motionApi ? 'unsupported' : motionNeedsPermission ? 'needs-permission' : 'idle';
-
-const motionStatus = $('motion-status');
-const motionBtn = $<HTMLButtonElement>('btn-motion');
-const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-
-function renderMotion() {
-  const text: Record<MotionState, string> = {
-    idle: isTouchDevice ? '准备中…' : '电脑请按空格键',
-    'needs-permission': '需要授权才能感应摇动',
-    asking: '请在弹窗中点「允许」',
-    listening: '已开启，用力摇一摇试试',
-    active: '已开启',
-    denied: '未获授权：完全关闭浏览器后重新打开本页，再点「重新申请」',
-    unsupported: '此设备不支持，电脑请按空格键',
-  };
-  motionStatus.textContent = text[motionState];
-  motionStatus.dataset.state = motionState;
-  motionBtn.hidden = !(motionState === 'needs-permission' || motionState === 'denied');
-  motionBtn.textContent = motionState === 'denied' ? '重新申请' : '开启摇一摇';
-}
-
-const grav = { x: 0, y: 0, z: 0 };
-let gravPrimed = false;
-
-function onMotion(e: DeviceMotionEvent) {
-  let mag = 0;
-  let dirX = 0;
-  let hasData = false;
-  const a = e.acceleration;
-  if (a && a.x !== null && a.y !== null && a.z !== null) {
-    hasData = true;
-    mag = Math.hypot(a.x, a.y, a.z);
-    dirX = a.x;
-  }
-  // some phones report no (or an all-zero) gravity-free reading: high-pass the raw one as well
-  const g = e.accelerationIncludingGravity;
-  if (g && g.x !== null && g.y !== null && g.z !== null) {
-    hasData = true;
-    if (!gravPrimed) {
-      Object.assign(grav, { x: g.x, y: g.y, z: g.z });
-      gravPrimed = true;
-    }
-    grav.x += (g.x - grav.x) * 0.12;
-    grav.y += (g.y - grav.y) * 0.12;
-    grav.z += (g.z - grav.z) * 0.12;
-    const hx = g.x - grav.x;
-    const hp = Math.hypot(hx, g.y - grav.y, g.z - grav.z);
-    if (hp > mag) {
-      mag = hp;
-      dirX = hx;
-    }
-  }
-  if (!hasData) return;
-  if (motionState !== 'active') {
-    motionState = 'active';
-    renderMotion();
-  }
-  if (mag < SHAKE_THRESHOLD) return;
-  game.shake((mag - 8) / 20, dirX / mag);
-}
-
-function listenMotion() {
-  if (motionState === 'listening' || motionState === 'active') return;
-  window.addEventListener('devicemotion', onMotion);
-  motionState = 'listening';
-  renderMotion();
-  // desktops expose the API but never deliver readings
-  window.setTimeout(() => {
-    if (motionState === 'listening' && !isTouchDevice) {
-      motionState = 'unsupported';
-      renderMotion();
-    }
-  }, 3000);
-}
-
-/** iOS: must run synchronously inside a click / touchend handler or Safari refuses without asking. */
-function requestMotion() {
-  if (!motionNeedsPermission || !(motionState === 'needs-permission' || motionState === 'denied')) return;
-  motionState = 'asking';
-  renderMotion();
-  let req: Promise<'granted' | 'denied'>;
-  try {
-    req = motionApi!.requestPermission!.call(DeviceMotionEvent);
-  } catch {
-    motionState = 'needs-permission';
-    renderMotion();
-    return;
-  }
-  req
-    .then((r) => {
-      if (r === 'granted') listenMotion();
-      else {
-        motionState = 'denied';
-        renderMotion();
-      }
-    })
-    .catch(() => {
-      // refused without a prompt (not a valid gesture): stay askable for the next tap
-      motionState = 'needs-permission';
-      renderMotion();
-    })
-    .finally(recoverAudio);
-}
-
-/** The iOS permission sheet interrupts audio; try to bring it back once the sheet closes (and again on the next tap). */
-function recoverAudio() {
-  sfx.unlock();
-  window.setTimeout(() => sfx.unlock(), 400);
-}
-
-if (motionApi && !motionNeedsPermission) listenMotion();
-renderMotion();
-
-motionBtn.addEventListener('click', () => {
-  sfx.unlock();
-  sfx.click();
-  requestMotion();
-  motionBtn.blur();
-});
-
-// Every real gesture retries: audio may need resuming (iOS suspends / interrupts it), and the
-// motion prompt is only accepted from touchend / click. Neither is locked after a failure.
-const onGesture = (e: Event) => {
-  sfx.unlock();
-  if ((e.type === 'touchend' || e.type === 'click') && motionState === 'needs-permission') requestMotion();
-};
+// Every real gesture retries: iOS only starts (or resumes an interrupted) audio context inside one.
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
-  window.addEventListener(type, onGesture, { capture: true, passive: true });
+  window.addEventListener(type, () => sfx.unlock(), { capture: true, passive: true });
 }
 
 // ---------------------------------------------------------------- start layer
@@ -448,14 +337,13 @@ for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
 const startLayer = $('start-layer');
 game.paused = true;
 
-/** The tap on the start layer is the gesture that unlocks audio and asks for motion; it never reaches the board. */
+/** The tap on the start layer is the gesture that unlocks audio; it never reaches the board. */
 function beginGame(e: Event) {
   if (!startShowing) return;
   e.preventDefault();
   e.stopPropagation();
   startShowing = false;
   sfx.unlock();
-  requestMotion();
   sfx.startCue();
   startLayer.classList.add('leaving');
   window.setTimeout(() => (startLayer.hidden = true), 320);
@@ -469,10 +357,14 @@ window.addEventListener('keydown', (e) => {
   if (startShowing && (e.code === 'Enter' || e.code === 'Space')) beginGame(e);
 });
 
+// Space mirrors the 震一震 button: a short press is a tap, holding charges, releasing fires.
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || anyOpen() || e.defaultPrevented) return;
   e.preventDefault();
-  if (!e.repeat) game.shake(0.55 + Math.random() * 0.35, Math.random() * 2 - 1);
+  if (!e.repeat) shakeBtn.keyDown();
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && shakeBtn.keyUp()) e.preventDefault();
 });
 
 // ---------------------------------------------------------------- layout
@@ -499,7 +391,8 @@ function layout() {
   shell.style.height = `${frameH}px`;
   stage.style.height = `${designH}px`;
   stage.style.transform = `scale(${scale})`;
-  restartBtn.style.top = `${LAYOUT.buttonY - 35 + (designH - DESIGN_H) * 0.35}px`;
+  barTop = LAYOUT.buttonY - 48 + (designH - DESIGN_H) * 0.35;
+  bottomBar.style.top = `${barTop}px`;
   game.renderer.resize(scale, designH, Math.min(window.devicePixelRatio || 1, 3));
 }
 

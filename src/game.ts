@@ -11,6 +11,8 @@ import {
   MAX_TIER,
   PAIR_OFFSET,
   SHAKE_COOLDOWN_MS,
+  SHAKE_MAX_POWER,
+  SHAKE_SQUASH_MS,
   TIERS,
   type ColorId,
   type LevelDef,
@@ -132,6 +134,10 @@ export class Game {
   private runId = 0;
   /** Left end of the progress bar; pushed right when the score text grows to 3+ digits. */
   barX0 = LAYOUT.bar.x0;
+  /** 0..1 while the shake button is being charged; drives the anticipation tremble. */
+  charge = 0;
+  private lastShakeAt = -1e9;
+  private pendingKick: { s: number; bias: number; at: number } | null = null;
 
   private nextId = 1;
   private candidates: [MBody, MBody][] = [];
@@ -375,6 +381,8 @@ export class Game {
     this.aiming = false;
     this.held = null;
     this.lastColors = [];
+    this.charge = 0;
+    this.pendingKick = null;
 
     for (const s of this.level.seed) this.addSingle(s.color, s.tier, s.x, s.y);
     for (const p of this.level.pairs ?? []) this.addPair(p.colors, p.x, p.y, p.angle);
@@ -415,6 +423,7 @@ export class Game {
       this.accumulator += dt * 1000;
       let steps = 0;
       while (this.accumulator >= STEP_MS && steps < 8) {
+        if (this.pendingKick && this.time >= this.pendingKick.at) this.applyKick();
         Engine.update(this.engine, STEP_MS);
         this.processMerges();
         this.accumulator -= STEP_MS;
@@ -686,16 +695,51 @@ export class Game {
     }
   }
 
-  private lastShakeAt = -1e9;
+  /** Remaining shake cooldown in game time (frozen while paused). */
+  shakeCooldownLeft() {
+    return Math.max(0, SHAKE_COOLDOWN_MS - (this.time - this.lastShakeAt));
+  }
+
+  get canShake() {
+    return !this.paused && !this.over && !this.cleared && this.shakeCooldownLeft() <= 0;
+  }
 
   /**
-   * Shake the box (device motion or Space). `strength` 0..1 scales the kick; every star gets its
-   * own random share and direction around `bias` (-1 left .. 1 right). The held piece is untouched.
+   * Shake the box. `power` runs from 1 (a tap of 震一震) to SHAKE_MAX_POWER (full charge). Stars
+   * squash first and the kick lifts them SHAKE_SQUASH_MS later. The held piece is untouched.
    */
-  shake(strength: number, bias = 0) {
-    if (this.paused || this.over || this.cleared || this.time - this.lastShakeAt < SHAKE_COOLDOWN_MS) return false;
+  shake(power = 1) {
+    if (!this.canShake) return false;
     this.lastShakeAt = this.time;
-    const s = Math.max(0.2, Math.min(1, strength));
+    const pw = Math.max(1, Math.min(SHAKE_MAX_POWER, power));
+    const s = 0.5 * pw;
+    this.charge = 0;
+    for (const p of this.pieces) {
+      if (p.dead) continue;
+      p.landed = true;
+      p.sqAngle = Math.PI / 2;
+      p.sqv += (2.4 + Math.random() * 1.4) * s;
+    }
+    this.pendingKick = { s, bias: Math.random() * 2 - 1, at: this.time + SHAKE_SQUASH_MS };
+    const dust: [number, number][] = [];
+    for (let i = 0; i < 26; i++) {
+      const x = 12 + Math.random() * (DESIGN_W - 24);
+      dust.push([x, groundY(x) + 10]);
+    }
+    this.effects.groundDust(dust, pw);
+    this.effects.shake = Math.max(this.effects.shake, 5 + 9 * (pw - 1));
+    sfx.shake(s);
+    return true;
+  }
+
+  /**
+   * Every star gets its own random share and direction around the shake's bias. Per-step speed is
+   * capped (about 16 px per 120 Hz step at full power, well under the walls' and sand's thickness),
+   * and the lid keeps anything from leaving the box.
+   */
+  private applyKick() {
+    const { s, bias } = this.pendingKick!;
+    this.pendingKick = null;
     const maxStep = 14 * s + 3;
     for (const p of this.pieces) {
       if (p.dead) continue;
@@ -713,14 +757,10 @@ export class Game {
         ny *= maxStep / m;
       }
       Body.setVelocity(owner, { x: nx, y: ny });
-      p.landed = true;
-      p.sqAngle = Math.atan2(ky, kx);
-      p.sqv += (2 + Math.random() * 3) * s;
+      p.sqAngle = Math.PI / 2;
+      p.sqv -= (3 + Math.random() * 2) * s;
       p.tiltV += (Math.random() - 0.5) * 14 * s;
     }
-    this.effects.shake = Math.max(this.effects.shake, 4 + 6 * s);
-    sfx.shake(s);
-    return true;
   }
 
   private addScore(points: number) {
@@ -767,6 +807,12 @@ export class Game {
       if (p.rest < 0.004 && speed > 260) {
         p.rest = -Math.min(0.07, (speed - 260) * 0.00012);
         if (Math.abs(p.sqv) < 0.4) p.sqAngle = Math.atan2(vy, vx);
+      }
+      // charging the shake: stars hunker down and shiver, ready to spring
+      if (this.charge > 0) {
+        p.rest = Math.max(p.rest, 0.02 + 0.07 * this.charge);
+        p.ovx += (Math.random() - 0.5) * 90 * this.charge;
+        p.ovy += (Math.random() - 0.5) * 50 * this.charge;
       }
 
       // squash & stretch spring around a resting compression

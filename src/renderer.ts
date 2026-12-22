@@ -138,10 +138,8 @@ export class Renderer {
     this.drawGift(ctx);
 
     ctx.save();
-    if (g.effects.shake > 0) {
-      const s = g.effects.shake;
-      ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 0.6);
-    }
+    const s = g.effects.shake + g.charge * 2.6;
+    if (s > 0) ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 0.6);
     for (const p of g.pieces) this.drawPieceBody(ctx, p);
     this.drawPairLinks(ctx);
     for (const gh of g.ghosts) {

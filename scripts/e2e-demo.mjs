@@ -39,7 +39,7 @@ await ctx.addInitScript(() => {
     let hide = 0;
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Space') return;
-      key.textContent = '␣ 空格键 · 摇一摇';
+      key.textContent = '␣ 空格键 · 震一震';
       key.style.opacity = '1';
       clearTimeout(hide);
       hide = setTimeout(() => (key.style.opacity = '0'), 1000);
@@ -218,7 +218,7 @@ console.log('after burst', JSON.stringify(burst));
 check(burst.score >= 20, 'level 1: ladder ends in a hollow-star burst (+16)');
 await page.waitForTimeout(1200);
 
-// shake (Space stands in for shaking the phone)
+// shake (Space mirrors the 震一震 button)
 await page.keyboard.press('Space');
 mark('shake');
 await page.waitForTimeout(160);

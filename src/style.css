@@ -151,7 +151,6 @@ button {
 }
 
 .records-btn:active,
-.restart:active,
 .nav .back:active {
   transform: scale(0.94);
 }
@@ -218,30 +217,211 @@ button {
 
 /* ---------------------------------------------------------------- bottom */
 
-.restart {
+/* One island for the controls: a press anywhere in it never reaches the board below. */
+.bottom-bar {
   position: absolute;
-  left: 176px;
-  width: 240px;
+  left: 0;
+  width: 592px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bottom-bar button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* secondary: a small cream circle, kept light so frequent shake taps don't land on it by accident */
+.restart {
+  flex: none;
+  width: 70px;
   height: 70px;
-  border-radius: 35px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #fffaea 0%, #fff1cc 100%);
+  box-shadow:
+    0 4px 10px rgba(214, 160, 70, 0.16),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 4px rgba(240, 200, 120, 0.22);
+  transition: transform 0.14s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.restart:active {
+  transform: scale(0.9);
+}
+
+/* primary: warm orange capsule in the same family as 开始游戏 / 下一关 */
+.shake-btn {
+  --charge: 0;
+  --cool: 0;
+  --power: 0;
+  position: relative;
+  flex: none;
+  width: 250px;
+  height: 80px;
+  border-radius: 40px;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(180deg, #ffbe5c 0%, #f5922f 100%);
+  box-shadow:
+    0 8px 18px rgba(230, 125, 30, 0.36),
+    0 0 0 calc(var(--charge) * 9px) rgba(255, 196, 92, calc(0.18 + var(--charge) * 0.3)),
+    0 0 calc(var(--charge) * 30px) rgba(255, 170, 60, calc(var(--charge) * 0.75)),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -4px 0 rgba(200, 95, 20, 0.25);
+  color: #fff;
+  transition:
+    transform 0.16s cubic-bezier(0.3, 1.6, 0.5, 1),
+    filter 0.2s ease;
+}
+
+.shake-btn .sb-face {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: linear-gradient(180deg, #fff9e2 0%, #fff1c6 60%, #fdeab4 100%);
-  box-shadow:
-    0 6px 14px rgba(214, 160, 70, 0.18),
-    0 1px 0 rgba(236, 196, 120, 0.5),
-    inset 0 2px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -2px 4px rgba(240, 200, 120, 0.25);
-  transition: transform 0.12s ease;
+  height: 100%;
+  pointer-events: none;
 }
 
-.restart span {
-  font-size: 24px;
-  font-weight: 600;
-  color: #5a3517;
-  letter-spacing: 1px;
+.shake-btn .sb-label {
+  font-size: 29px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-shadow: 0 1px 2px rgba(170, 80, 10, 0.45);
+}
+
+.shake-btn .sb-icon {
+  filter: drop-shadow(0 1px 1.5px rgba(170, 80, 10, 0.4));
+}
+
+/* charge meter: a bright band filling from the left */
+.shake-btn .sb-charge {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(var(--charge));
+  background: linear-gradient(90deg, rgba(255, 230, 140, 0.15), rgba(255, 244, 196, 0.6));
+  pointer-events: none;
+}
+
+.shake-btn .sb-charge::after {
+  content: '';
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 9px;
+  height: 6px;
+  border-radius: 3px;
+  background: #fff8d8;
+  box-shadow: 0 0 8px rgba(255, 246, 200, 0.9);
+  opacity: calc(var(--charge) * 4);
+}
+
+/* cooldown: a pale wash that drains away from the right as the button recharges */
+.shake-btn .sb-cool {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  transform-origin: 100% 50%;
+  transform: scaleX(var(--cool));
+  background: rgba(255, 250, 236, 0.5);
+  pointer-events: none;
+}
+
+.shake-btn.cooling {
+  filter: saturate(0.75);
+}
+
+.shake-btn.pressing {
+  transform: scale(0.95, 0.9);
+}
+
+.shake-btn.charging .sb-face {
+  animation: sb-tremble 0.07s linear infinite;
+}
+
+.shake-btn.charging {
+  animation: sb-shiver 0.09s linear infinite;
+}
+
+.shake-btn.full {
+  animation:
+    sb-shiver 0.06s linear infinite,
+    sb-glow 0.5s ease-in-out infinite;
+}
+
+.shake-btn.boing {
+  animation: sb-boing 0.48s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.shake-btn.denied {
+  animation: sb-denied 0.32s ease;
+}
+
+@keyframes sb-tremble {
+  25% {
+    transform: translate(calc(var(--charge) * 1.6px), calc(var(--charge) * -1px));
+  }
+  75% {
+    transform: translate(calc(var(--charge) * -1.6px), calc(var(--charge) * 1px));
+  }
+}
+
+@keyframes sb-shiver {
+  0%,
+  100% {
+    transform: scale(0.95, 0.9) translateX(0);
+  }
+  50% {
+    transform: scale(0.95, 0.9) translateX(calc(var(--charge) * 2.4px));
+  }
+}
+
+@keyframes sb-glow {
+  50% {
+    filter: brightness(1.12);
+  }
+}
+
+@keyframes sb-boing {
+  0% {
+    transform: scale(calc(1.06 + var(--power) * 0.06), calc(0.86 - var(--power) * 0.04));
+  }
+  35% {
+    transform: scale(0.95, 1.08);
+  }
+  65% {
+    transform: scale(1.02, 0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sb-denied {
+  25% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
 }
 
 .warn-toast {
@@ -557,51 +737,6 @@ button {
 
 .toggle[aria-checked='true'] .knob::after {
   transform: translateX(22px);
-}
-
-.motion-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 0 0 12px;
-  padding: 12px 14px 12px 18px;
-  border-radius: 20px;
-  background: linear-gradient(180deg, #fff3cf, #ffe7a8);
-  text-align: left;
-}
-
-.motion-row .label {
-  font-size: 18px;
-  font-weight: 700;
-  color: #7a4419;
-}
-
-.motion-row .status {
-  flex: 1;
-  min-width: 150px;
-  font-size: 15px;
-  color: #a07548;
-}
-
-.motion-row .status[data-state='active'],
-.motion-row .status[data-state='listening'] {
-  color: #3f9a58;
-  font-weight: 700;
-}
-
-.motion-row .mini {
-  padding: 8px 16px;
-  border-radius: 16px;
-  background: linear-gradient(180deg, #ffb757, #f2902f);
-  color: #fff;
-  font-size: 16px;
-  font-weight: 800;
-  box-shadow: 0 3px 8px rgba(220, 120, 30, 0.3);
-}
-
-.motion-row .mini[hidden] {
-  display: none;
 }
 
 .card .tip {
