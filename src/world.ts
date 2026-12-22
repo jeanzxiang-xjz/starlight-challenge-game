@@ -1,4 +1,4 @@
-import { BAFFLES, BAFFLE_THICKNESS, DESIGN_W, WAVE_POINTS } from './config';
+import { BAFFLE_THICKNESS, DESIGN_W, WAVE_POINTS, type Segment } from './config';
 
 /** Catmull-Rom interpolation of the sampled sand edge. */
 export function waveY(x: number): number {
@@ -34,8 +34,8 @@ export function waveSamples(step = 8): [number, number][] {
   return out;
 }
 
-export function baffleGeometry() {
-  return BAFFLES.map((b) => {
+export function baffleGeometry(baffles: Segment[]) {
+  return baffles.map((b) => {
     const dx = b.x1 - b.x0;
     const dy = b.y1 - b.y0;
     return {

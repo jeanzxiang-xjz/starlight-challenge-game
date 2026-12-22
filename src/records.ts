@@ -1,34 +1,60 @@
-const KEY = 'starlight-challenge:records:v1';
+import { LEVELS } from './config';
 
-export interface RunRecord {
-  score: number;
-  cleared: boolean;
-  at: number;
+const KEY = 'starlight-challenge:records:v2';
+/** Single-level records from before the level ladder; only the play count carries over. */
+const LEGACY_KEY = 'starlight-challenge:records:v1';
+
+export interface LevelRecord {
+  best: number;
+  /** Fastest clear in ms; 0 until the level has been cleared. */
+  bestTimeMs: number;
+  clears: number;
+  plays: number;
 }
 
 export interface Records {
-  best: number;
-  clears: number;
+  levels: LevelRecord[];
   plays: number;
-  history: RunRecord[];
+  /** Highest level index that can be played. */
+  unlocked: number;
+  /** Level the player was on, restored on the next visit. */
+  current: number;
 }
 
-const empty = (): Records => ({ best: 0, clears: 0, plays: 0, history: [] });
+const emptyLevel = (): LevelRecord => ({ best: 0, bestTimeMs: 0, clears: 0, plays: 0 });
+const empty = (): Records => ({ levels: LEVELS.map(emptyLevel), plays: 0, unlocked: 0, current: 0 });
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+const clampLevel = (v: unknown) => Math.min(LEVELS.length - 1, Math.floor(num(v)));
+
+function read(key: string): Record<string, unknown> | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const v: unknown = JSON.parse(raw);
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function loadRecords(): Records {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return empty();
-    const r = JSON.parse(raw) as Partial<Records>;
-    return {
-      best: Number(r.best) || 0,
-      clears: Number(r.clears) || 0,
-      plays: Number(r.plays) || 0,
-      history: Array.isArray(r.history) ? r.history.slice(0, 30) : [],
-    };
-  } catch {
-    return empty();
+  const r = empty();
+  const v2 = read(KEY);
+  if (v2) {
+    const levels = Array.isArray(v2.levels) ? v2.levels : [];
+    r.levels = LEVELS.map((_, i) => {
+      const l = (levels[i] && typeof levels[i] === 'object' ? levels[i] : {}) as Record<string, unknown>;
+      return { best: num(l.best), bestTimeMs: num(l.bestTimeMs), clears: num(l.clears), plays: num(l.plays) };
+    });
+    r.plays = num(v2.plays);
+    r.unlocked = clampLevel(v2.unlocked);
+    r.current = Math.min(r.unlocked, clampLevel(v2.current));
+    return r;
   }
+  const v1 = read(LEGACY_KEY);
+  if (v1) r.plays = num(v1.plays);
+  return r;
 }
 
 function save(r: Records) {
@@ -39,37 +65,46 @@ function save(r: Records) {
   }
 }
 
-/** Records the end of a run in the history list. */
-export function commitRun(score: number, cleared: boolean): Records {
+function update(fn: (r: Records) => void): Records {
   const r = loadRecords();
-  r.plays += 1;
-  r.best = Math.max(r.best, score);
-  r.history.unshift({ score, cleared, at: Date.now() });
-  r.history = r.history.slice(0, 30);
+  fn(r);
   save(r);
   return r;
 }
 
-/** A clear is logged right away as a history entry; the run's final score updates it later. */
-export function markClear(score: number): Records {
-  const r = loadRecords();
-  r.clears += 1;
-  r.plays += 1;
-  r.best = Math.max(r.best, score);
-  r.history.unshift({ score, cleared: true, at: Date.now() });
-  r.history = r.history.slice(0, 30);
-  save(r);
-  return r;
+export function recordClear(level: number, score: number, timeMs: number) {
+  return update((r) => {
+    const l = r.levels[level];
+    l.clears += 1;
+    l.plays += 1;
+    l.best = Math.max(l.best, score);
+    l.bestTimeMs = l.bestTimeMs ? Math.min(l.bestTimeMs, timeMs) : timeMs;
+    r.plays += 1;
+    r.unlocked = Math.max(r.unlocked, Math.min(LEVELS.length - 1, level + 1));
+  });
 }
 
-export function updateLatestRun(score: number): Records {
-  const r = loadRecords();
-  r.best = Math.max(r.best, score);
-  if (r.history[0]) r.history[0].score = Math.max(r.history[0].score, score);
-  save(r);
-  return r;
+/** A level attempt that ended without a clear (overflow, or restarted / left with points on the board). */
+export function recordAttempt(level: number, score: number) {
+  return update((r) => {
+    const l = r.levels[level];
+    l.plays += 1;
+    l.best = Math.max(l.best, score);
+    r.plays += 1;
+  });
 }
 
-export function clearRecords() {
-  save(empty());
+export function setCurrentLevel(level: number) {
+  return update((r) => {
+    r.current = level;
+    r.unlocked = Math.max(r.unlocked, level);
+  });
+}
+
+/** Wipes stats and progress; the level being played stays unlocked. */
+export function clearRecords(current: number) {
+  const r = empty();
+  r.unlocked = r.current = current;
+  save(r);
+  return r;
 }

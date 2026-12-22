@@ -38,7 +38,8 @@ export class Renderer {
     this.drawBackground();
   }
 
-  private drawBackground() {
+  /** Re-bakes the static background (sand + baffles), e.g. after a level change. */
+  drawBackground() {
     const ctx = this.bg.getContext('2d')!;
     const H = this.height;
     ctx.setTransform(this.ppu, 0, 0, this.ppu, 0, 0);
@@ -83,7 +84,7 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(246,210,150,0.6)';
     ctx.stroke();
 
-    for (const b of baffleGeometry()) this.drawBaffle(ctx, b.cx, b.cy, b.len, b.thickness, b.angle);
+    for (const b of baffleGeometry(this.game.level.baffles)) this.drawBaffle(ctx, b.cx, b.cy, b.len, b.thickness, b.angle);
   }
 
   /** Yellow twisted-rope baffle with diagonal stripes and round ends. */

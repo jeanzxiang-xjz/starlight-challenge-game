@@ -1,6 +1,8 @@
-// End-to-end walkthrough in a 390x844 phone viewport: start layer, aim, merge, COMBO, third-merge burst, shake,
-// baffle pair, clear, records, sound toggles, overflow game over and restart. Saves screenshots,
-// a silent .webm screen recording, and the game's own audio mix (audio.webm + events.json).
+// End-to-end walkthrough in a 390x844 phone viewport through the level ladder: start layer, level 1 (aim, COMBO,
+// third-merge burst, shake, baffle pair), level clear -> next level (board, score, target and baffles reset),
+// level 2 play, records, pause menu (sound toggles, level picker), overflow -> retry stays on the level,
+// clears up to level 5 and the final all-clear. Saves screenshots, a silent .webm screen recording and the
+// game's own audio mix (audio.webm + events.json). Exits non-zero when a check fails.
 // Usage: node scripts/e2e-demo.mjs [url] [outDir]   (CHROME_PATH overrides the browser)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -98,34 +100,106 @@ async function saveAudio() {
   fs.writeFileSync(path.join(out, 'audio.webm'), Buffer.from(b64, 'base64'));
   fs.writeFileSync(path.join(out, 'events.json'), JSON.stringify(marks, null, 1));
 }
-const state = () => g(() => { const q = window.__starlight; return { score: q.score, combo: q.combo, pieces: q.pieces.length, over: q.over, cleared: q.cleared }; });
+const state = () =>
+  g(() => {
+    const q = window.__starlight;
+    return {
+      level: q.levelIndex + 1,
+      score: q.score,
+      combo: q.combo,
+      pieces: q.pieces.length,
+      baffles: q.level.baffles.length,
+      seed: q.level.seed.length + 2 * (q.level.pairs?.length ?? 0),
+      over: q.over,
+      cleared: q.cleared,
+      chip: document.getElementById('level-chip').textContent,
+      max: document.getElementById('score-max').textContent,
+    };
+  });
+const failures = [];
+const check = (ok, what) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+  if (!ok) failures.push(what);
+};
+const LEVELS = [
+  { target: 80, baffles: 1 },
+  { target: 130, baffles: 2 },
+  { target: 160, baffles: 3 },
+  { target: 210, baffles: 2 },
+  { target: 250, baffles: 4 },
+];
+async function expectFreshLevel(n, label) {
+  const st = await state();
+  const L = LEVELS[n - 1];
+  console.log(label, JSON.stringify(st));
+  check(st.level === n && st.chip === `第 ${n}/5 关` && st.max === `/${L.target}`, `${label}: header shows 第 ${n}/5 关 and /${L.target}`);
+  check(st.score === 0 && !st.over && !st.cleared, `${label}: score reset to 0`);
+  check(st.pieces === st.seed, `${label}: board holds only the ${st.seed} starting pieces (got ${st.pieces})`);
+  check(st.baffles === L.baffles, `${label}: ${L.baffles} baffles`);
+}
+/** Drops a matching sparkle onto the highest reachable single sparkle. */
+async function dropOnMatch() {
+  const t = await g(() => {
+    const q = window.__starlight;
+    const under = (x, y) => q.level.baffles.some((b) => x > Math.min(b.x0, b.x1) - 30 && x < Math.max(b.x0, b.x1) + 30 && b.y0 + (b.y1 - b.y0) * Math.max(0, Math.min(1, (x - b.x0) / (b.x1 - b.x0))) < y);
+    const c = q.pieces
+      .filter((p) => p.tier === 0 && p.part.parent === p.part && !under(p.part.position.x, p.part.position.y))
+      .sort((a, b) => a.part.position.y - b.part.position.y)[0];
+    return c ? { x: c.part.position.x, color: c.color } : null;
+  });
+  if (!t) return false;
+  await dropAt(Math.min(560, Math.max(32, t.x)), { held: { kind: 'single', colors: [t.color] } });
+  return true;
+}
+/** Brings the score just under the level target, then crosses it with a real merge. */
+async function clearLevel() {
+  const target = await g(() => window.__starlight.level.target);
+  await g((t) => { const q = window.__starlight; q.score = t - 2; q.events.onScore(t - 2); }, target);
+  for (let attempt = 0; attempt < 6 && !(await state()).cleared; attempt++) {
+    if (!(await dropOnMatch())) break;
+    await page.waitForFunction(() => window.__starlight.cleared, null, { timeout: 1800 }).catch(() => {});
+  }
+  if (!(await state()).cleared) await g(() => window.__starlight.addScore(4));
+  await page.waitForSelector('#modal-win:not([hidden])', { timeout: 5000 });
+  await page.waitForTimeout(450);
+}
+const clickEl = async (sel, wait = 600) => {
+  await page.hover(sel);
+  await page.waitForTimeout(220);
+  await page.click(sel);
+  await page.waitForTimeout(wait);
+};
 
 await page.goto(url);
 await page.waitForTimeout(1400);
 await shot('00-start-layer');
-await page.hover('#btn-start');
-await page.waitForTimeout(250);
-await page.click('#btn-start');
-await page.waitForTimeout(700);
-await shot('01-initial');
+await clickEl('#btn-start', 450);
+await shot('01a-level1-intro-toast');
+await page.waitForTimeout(2000);
+await shot('01-level1-initial');
+await expectFreshLevel(1, 'level 1 start');
 
-// aim: drag the held sparkle left and right along the launch line
+// aim: drag the held sparkle left and right along the launch line, then drop on the teal sparkle that tops the
+// level's teal ladder (sparkle -> star -> hollow star -> burst)
 await ready();
-await force({ kind: 'single', colors: ['orange'] });
+await force({ kind: 'single', colors: ['teal'] });
+const teal = await g(() => {
+  const p = window.__starlight.pieces.find((q) => q.color === 'teal' && q.tier === 0);
+  return p ? p.part.position.x : 420;
+});
 await page.mouse.move(296 * s, 430 * s);
 await page.mouse.down();
 await startAudioCapture();
 mark('aim-drag');
 await glide(296, 110, 430, 18, 26);
 await shot('02-aim-drag');
-await glide(110, 470, 430, 22, 26);
-await glide(470, 565, 430, 8, 26);
+await glide(110, 520, 430, 22, 26);
+await glide(520, teal, 430, 10, 26);
 await page.waitForTimeout(150);
 await page.mouse.up();
 mark('drop');
 await page.waitForTimeout(330);
 await shot('03-falling');
-// orange sparkle + orange sparkle -> orange star, which then touches the orange star -> COMBO
 await page.waitForFunction(() => window.__starlight.combo >= 1, null, { timeout: 4000 }).catch(() => {});
 await page.waitForTimeout(150);
 await shot('04-merge');
@@ -133,103 +207,80 @@ await page.waitForFunction(() => window.__starlight.combo >= 2, null, { timeout:
 await page.waitForTimeout(200);
 await shot('05-combo');
 mark('combo');
-console.log('after combo', JSON.stringify(await state()));
-await page.waitForTimeout(900);
-
-// third merge: an orange hollow star dropped onto the one the COMBO just made bursts both
-const donut = await g(() => {
-  const q = window.__starlight;
-  const d = q.pieces.find((p) => p.color === 'orange' && p.tier === 2);
-  if (!d) return null;
-  q.addSingle('orange', 2, Math.min(520, Math.max(70, d.part.position.x)), 300);
-  return { x: d.part.position.x, y: d.part.position.y };
-});
-console.log('burst target', JSON.stringify(donut));
-const before = (await state()).score;
-await page.waitForFunction((b) => window.__starlight.score > b, before, { timeout: 4000 }).catch(() => {});
-mark('burst');
+const ladder = await state();
+console.log('after teal ladder', JSON.stringify(ladder));
+check(ladder.combo >= 2 && ladder.score > 0, 'level 1: teal drop chains into a COMBO');
+await page.waitForFunction(() => window.__starlight.score >= 20, null, { timeout: 3000 }).catch(() => {});
 await page.waitForTimeout(140);
 await shot('05b-third-merge-burst');
-console.log('after burst', JSON.stringify({ ...(await state()), maxTier: await g(() => Math.max(...window.__starlight.pieces.map((p) => p.tier))) }));
-await page.waitForTimeout(1400);
+const burst = await state();
+console.log('after burst', JSON.stringify(burst));
+check(burst.score >= 20, 'level 1: ladder ends in a hollow-star burst (+16)');
+await page.waitForTimeout(1200);
 
 // shake (Space stands in for shaking the phone)
 await page.keyboard.press('Space');
 mark('shake');
 await page.waitForTimeout(160);
 await shot('05c-shake');
+check(await g(() => window.__starlight.effects.shake > 0 || window.__starlight.lastShakeAt > 0), 'shake works');
 await page.waitForTimeout(1300);
 
-// linked pair tumbling onto the left striped baffle
-await dropAt(165, { held: { kind: 'pair', colors: ['teal', 'pink'] } });
+// linked pair tumbling onto the level-1 baffle
+await dropAt(250, { held: { kind: 'pair', colors: ['orange', 'blue'] } });
 await page.waitForTimeout(520);
 await shot('06-pair-baffle');
 await page.waitForTimeout(1500);
-await shot('07-pair-landed');
-
-// a few more ordinary drops
-for (const [x, c] of [[125, 'pink'], [254, 'blue'], [430, 'purple'], [30, 'purple']]) {
-  await dropAt(x, { held: { kind: 'single', colors: [c] } });
+for (let k = 0; k < 2; k++) {
+  await dropOnMatch();
   await page.waitForTimeout(950);
 }
-await shot('08-after-drops');
-console.log('after drops', JSON.stringify(await state()));
+await shot('07-level1-play');
+console.log('level 1 play', JSON.stringify(await state()));
 
-// push the score near the target, then merge across 300 to trigger the clear
-await g(() => { const q = window.__starlight; q.score = 298; q.events.onScore(298); });
-for (let attempt = 0; attempt < 5 && !(await state()).cleared; attempt++) {
-  const target = await g(() => {
-    const q = window.__starlight;
-    const t = q.pieces.filter((p) => p.tier === 0 && p.part.parent === p.part).sort((a, b) => a.part.position.y - b.part.position.y)[0];
-    return t ? { x: t.part.position.x, color: t.color } : null;
-  });
-  console.log('win target', JSON.stringify(target));
-  if (!target) break;
-  await dropAt(target.x, { held: { kind: 'single', colors: [target.color] } });
-  await page.waitForFunction(() => window.__starlight.cleared, null, { timeout: 1600 }).catch(() => {});
-}
+// clear level 1
+await clearLevel();
 mark('win');
-await page.waitForTimeout(450);
-await shot('09-clear-celebration');
-await page.waitForSelector('#modal-win:not([hidden])', { timeout: 5000 });
-await page.waitForTimeout(500);
-await shot('10-win-modal');
-await page.hover('#btn-continue');
-await page.waitForTimeout(250);
-await page.click('#btn-continue');
-await page.waitForTimeout(600);
+await shot('09-level1-clear-modal');
+check(await g(() => document.getElementById('btn-win-next').textContent === '下一关（第 2 关）' && document.getElementById('win-title').textContent === '第 1 关通关！'), 'level 1 clear modal offers 下一关（第 2 关）');
+await clickEl('#btn-win-next', 500);
+mark('next-level');
+await shot('10a-level2-intro-toast');
+await page.waitForTimeout(1900);
+await shot('10-level2-reset');
+await expectFreshLevel(2, 'level 2 after 下一关');
 
-// records modal
-await page.hover('#btn-records');
-await page.waitForTimeout(250);
-await page.click('#btn-records');
-await page.waitForTimeout(600);
-await shot('11-records-modal');
-await page.hover('#modal-records .primary');
-await page.waitForTimeout(250);
-await page.click('#modal-records .primary');
-await page.waitForTimeout(500);
+// play a little of level 2
+for (let k = 0; k < 4; k++) {
+  await dropOnMatch();
+  await page.waitForTimeout(1000);
+}
+await shot('11-level2-play');
+const l2 = await state();
+console.log('level 2 play', JSON.stringify(l2));
+check(l2.level === 2 && l2.score > 0, 'level 2 is playable and scores');
 
-// pause menu holds the sound switches; music off for a moment, then back on
-await page.hover('#btn-back');
-await page.waitForTimeout(250);
-await page.click('#btn-back');
-await page.waitForTimeout(500);
+// records: level 1 cleared, level 2 unlocked, 3-5 locked
+await clickEl('#btn-records');
+await shot('12-records-modal');
+check(await g(() => [...document.querySelectorAll('#rec-levels .tag')].map((t) => t.textContent).join(',')).then((t) => t.startsWith('已通关,未通关,未解锁')), 'records list per-level status');
+await clickEl('#modal-records .primary', 400);
+
+// pause menu: sound switches and the level picker (only unlocked levels are selectable)
+await clickEl('#btn-back', 450);
 await page.click('#tgl-music');
 mark('music-off');
 await page.waitForTimeout(300);
-await shot('11b-pause-sound-toggles');
-await page.waitForTimeout(1700);
+await shot('13-pause-menu');
+check(await g(() => [...document.querySelectorAll('#level-chips .chip')].map((c) => (c.disabled ? 'x' : 'o')).join('')) .then((v) => v === 'ooxxx'), 'level picker: 1-2 open, 3-5 locked');
+await page.waitForTimeout(1500);
 await page.click('#tgl-music');
 mark('music-on');
-await page.waitForTimeout(900);
-await page.hover('#modal-back .primary');
-await page.waitForTimeout(200);
-await page.click('#modal-back .primary');
-await page.waitForTimeout(500);
+await page.waitForTimeout(700);
+await clickEl('#modal-back .primary', 400);
 
-// overflow: pile big pieces above the dashed line until the game ends
-for (let row = 0; row < 3; row++) {
+// overflow: pile big pieces above the dashed line until the level is lost
+for (let row = 0; row < 4; row++) {
   await g((r) => {
     const q = window.__starlight;
     q.mergesEnabled = false; // keep the overflow pile intact; reset() turns merging back on
@@ -241,32 +292,57 @@ for (let row = 0; row < 3; row++) {
 await page.waitForFunction(() => window.__starlight.dangerOn, null, { timeout: 8000 }).catch(() => {});
 mark('warn');
 await page.waitForTimeout(400);
-await shot('12-danger-warning');
+await shot('14-danger-warning');
 await page.waitForSelector('#modal-over:not([hidden])', { timeout: 10000 });
 mark('lose');
 await page.waitForTimeout(500);
-await shot('13-game-over');
-await page.hover('#btn-again');
-await page.waitForTimeout(250);
-await page.click('#btn-again');
-mark('restart');
-await page.waitForTimeout(1200);
-await shot('14-restarted');
-console.log('after restart', JSON.stringify(await state()));
+await shot('15-level2-overflow');
+await clickEl('#btn-again', 1200);
+mark('retry');
+await shot('16-level2-retry');
+await expectFreshLevel(2, 'level 2 after 再试本关');
 
-// restart button mid-game
+// bottom restart mid-level keeps the level too
 await dropAt(400, { held: { kind: 'single', colors: ['blue'] } });
 await page.waitForTimeout(800);
-await page.hover('#btn-restart');
-await page.waitForTimeout(250);
-await page.click('#btn-restart');
-await page.waitForTimeout(900);
-console.log('after restart button', JSON.stringify(await state()));
-console.log('records', await page.evaluate(() => localStorage.getItem('starlight-challenge:records:v1')));
-await page.waitForTimeout(1500);
+await clickEl('#btn-restart', 900);
+await expectFreshLevel(2, 'level 2 after 重新开始');
+
+// clear level 2 -> level 3 layout
+await clearLevel();
+await clickEl('#btn-win-next', 2300);
+await shot('17-level3-layout');
+await expectFreshLevel(3, 'level 3');
+
+// levels 3 and 4 -> level 5, then the final clear
+await clearLevel();
+await clickEl('#btn-win-next', 2300);
+await shot('18-level4-layout');
+await expectFreshLevel(4, 'level 4');
+await clearLevel();
+await clickEl('#btn-win-next', 2300);
+await shot('19-level5-layout');
+await expectFreshLevel(5, 'level 5');
+await clearLevel();
+await shot('20-all-clear-modal');
+check(await g(() => document.getElementById('win-title').textContent === '全部通关！' && document.getElementById('btn-win-next').textContent === '从第 1 关再玩' && document.getElementById('btn-win-replay').textContent === '重玩第 5 关'), 'final clear: 全部通关！ with 从第 1 关再玩 / 重玩第 5 关');
+await clickEl('#btn-win-next', 2300);
+await expectFreshLevel(1, 'back to level 1');
+await clickEl('#btn-records');
+await shot('21-records-all-cleared');
+check(await g(() => document.getElementById('rec-progress').textContent === '5/5'), 'records: 5/5 levels cleared');
+await clickEl('#modal-records .primary', 400);
+console.log('records', await page.evaluate(() => localStorage.getItem('starlight-challenge:records:v2')));
+
+await page.waitForTimeout(1000);
 await saveAudio();
 console.log('errors', JSON.stringify(errors));
+check(errors.length === 0, 'no console errors or warnings');
 const video = page.video();
 await ctx.close();
 await browser.close();
 console.log('video', await video.path());
+if (failures.length) {
+  console.log(`${failures.length} check(s) failed`);
+  process.exit(1);
+}

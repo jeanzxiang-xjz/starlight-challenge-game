@@ -590,6 +590,18 @@ class SoftSynth {
     );
   }
 
+  /** Entering a new level: an upward whoosh into a bright rising arpeggio and a sparkle. */
+  levelUp() {
+    if (!this.ready()) return;
+    this.duck(0.35, 1.2);
+    this.noise({ dur: 0.32, gain: 0.07, freq: 600, freq1: 4200, q: 1.2 });
+    [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+      this.blip({ f0: f * 0.8, f1: f, dur: 0.16, gain: 0.12, type: i % 2 ? 'sine' : 'triangle', delay: 0.18 + i * 0.075, wobble: [16, 0.03] }),
+    );
+    this.blip({ f0: 1567.98, dur: 0.5, gain: 0.07, type: 'triangle', delay: 0.6, wobble: [6, 0.01] });
+    this.glitter(10, 0.6, 0.03, 0.55);
+  }
+
   click() {
     if (!this.ready()) return;
     this.blip({ f0: 900, f1: 600, dur: 0.06, gain: 0.08 });

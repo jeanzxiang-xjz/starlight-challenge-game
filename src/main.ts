@@ -1,9 +1,9 @@
 import '@fontsource/caprasimo/latin-400.css';
 import './style.css';
-import { DESIGN_H, DESIGN_W, LAYOUT } from './config';
+import { DESIGN_H, DESIGN_W, LAYOUT, LEVELS } from './config';
 import { Game } from './game';
 import { sfx } from './audio';
-import { clearRecords, commitRun, loadRecords, markClear, updateLatestRun } from './records';
+import { clearRecords, loadRecords, recordAttempt, recordClear, setCurrentLevel, type Records } from './records';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -14,6 +14,7 @@ const scoreEl = $('score');
 const scoreRow = scoreEl.parentElement!;
 const warnEl = $('warn');
 const restartBtn = $('btn-restart');
+const levelToast = $('level-toast');
 
 const modals = {
   records: $('modal-records'),
@@ -27,53 +28,122 @@ let scale = 1;
 /** The "tap to start" layer shown once per page load; it is the gesture that unlocks audio and motion. */
 let startShowing = true;
 let gameRef: Game | null = null;
-/** History entry state of the current run: none yet, opened by a clear, or finalized. */
-let runEntry: 'none' | 'open' | 'closed' = 'none';
+let records: Records = loadRecords();
+/** The current level attempt has not been written to the records yet. */
+let attemptOpen = true;
 
-const game = new Game(canvas, {
-  onScore(score) {
-    scoreEl.textContent = String(score);
-    // called once from the Game constructor, before `game` is assigned
-    if (gameRef) gameRef.barX0 = Math.max(LAYOUT.bar.x0, scoreRow.offsetLeft + scoreRow.offsetWidth + 12);
-    if (score > 0) {
-      scoreEl.classList.add('bump');
-      window.setTimeout(() => scoreEl.classList.remove('bump'), 160);
-    }
+function renderScore(score: number) {
+  scoreEl.textContent = String(score);
+  // called once from the Game constructor, before `game` is assigned
+  if (gameRef) gameRef.barX0 = Math.max(LAYOUT.bar.x0, scoreRow.offsetLeft + scoreRow.offsetWidth + 12);
+}
+
+const game = new Game(
+  canvas,
+  {
+    onScore(score) {
+      renderScore(score);
+      if (score > 0) {
+        scoreEl.classList.add('bump');
+        window.setTimeout(() => scoreEl.classList.remove('bump'), 160);
+      }
+    },
+    onWin(score, elapsedMs) {
+      const level = game.levelIndex;
+      attemptOpen = false;
+      records = recordClear(level, score, elapsedMs);
+      fillWin(level, score, elapsedMs);
+      openModal('win');
+    },
+    onGameOver(score) {
+      const level = game.levelIndex;
+      attemptOpen = false;
+      records = recordAttempt(level, score);
+      $('over-sub').textContent = `第 ${level + 1} 关「${LEVELS[level].name}」· 星星堆过了警戒线`;
+      $('over-score').textContent = String(score);
+      $('over-best').textContent = String(records.levels[level].best);
+      $('over-target').textContent = String(LEVELS[level].target);
+      openModal('over');
+    },
+    onDanger(active) {
+      warnEl.classList.toggle('show', active);
+    },
   },
-  onWin(score) {
-    const r = markClear(score);
-    runEntry = 'open';
-    $('win-score').textContent = String(score);
-    $('win-clears').textContent = String(r.clears);
-    openModal('win');
-  },
-  onGameOver(score) {
-    const r = finishRun();
-    $('over-score').textContent = String(score);
-    $('over-best').textContent = String(r.best);
-    openModal('over');
-  },
-  onDanger(active) {
-    warnEl.classList.toggle('show', active);
-  },
-});
+  records.current,
+);
 
 gameRef = game;
 
-function finishRun() {
-  const prev = runEntry;
-  runEntry = 'closed';
-  if (prev === 'open') return updateLatestRun(game.score);
-  if (prev === 'closed') return loadRecords();
-  return commitRun(game.score, game.cleared);
+function fmtDuration(ms: number) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
-function restart() {
-  if (runEntry === 'open' || (runEntry === 'none' && game.score > 0)) finishRun();
-  runEntry = 'none';
-  closeAll();
+function syncLevelUi() {
+  const i = game.levelIndex;
+  $('level-chip').textContent = `第 ${i + 1}/${LEVELS.length} 关`;
+  $('score-max').textContent = `/${LEVELS[i].target}`;
+  renderScore(game.score);
+}
+
+let toastTimer = 0;
+function showLevelToast() {
+  const i = game.levelIndex;
+  $('lt-num').textContent = `第 ${i + 1}/${LEVELS.length} 关`;
+  $('lt-name').textContent = LEVELS[i].name;
+  $('lt-goal').textContent = `目标 ${LEVELS[i].target} 分`;
+  levelToast.classList.remove('show');
+  void levelToast.offsetWidth;
+  levelToast.classList.add('show');
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => levelToast.classList.remove('show'), 1900);
+}
+
+/** Writes an unfinished attempt (one that scored) before the board is thrown away. */
+function closeAttempt() {
+  if (attemptOpen && game.score > 0) records = recordAttempt(game.levelIndex, game.score);
+  attemptOpen = true;
+}
+
+/** Same level, back to its starting board. */
+function retryLevel() {
+  closeAttempt();
+  closeAll(false);
   game.reset();
+  closeAll();
   sfx.restart();
+}
+
+/** Clears the board and loads another level's baffles and starting pile. */
+function enterLevel(index: number) {
+  closeAttempt();
+  closeAll(false);
+  game.loadLevel(index);
+  records = setCurrentLevel(game.levelIndex);
+  syncLevelUi();
+  closeAll();
+  showLevelToast();
+  sfx.levelUp();
+}
+
+function fillWin(level: number, score: number, elapsedMs: number) {
+  const last = level === LEVELS.length - 1;
+  $('win-title').textContent = last ? '全部通关！' : `第 ${level + 1} 关通关！`;
+  $('win-sub').textContent = last ? '五关星光全部点亮，你就是星光大师！' : `「${LEVELS[level].name}」已点亮，向下一关出发吧`;
+  $('win-score').textContent = String(score);
+  $('win-time').textContent = fmtDuration(elapsedMs);
+  $('win-best').textContent = String(records.levels[level].best);
+  $('btn-win-next').textContent = last ? '从第 1 关再玩' : `下一关（第 ${level + 2} 关）`;
+  $('btn-win-replay').textContent = last ? '重玩第 5 关' : '重玩本关';
+  const dots = $('win-dots');
+  dots.replaceChildren(
+    ...LEVELS.map((_, i) => {
+      const d = document.createElement('span');
+      d.className = i <= level || records.levels[i].clears ? 'on' : '';
+      if (i === level) d.classList.add('now');
+      return d;
+    }),
+  );
 }
 
 // ---------------------------------------------------------------- modals
@@ -85,6 +155,7 @@ function anyOpen() {
 function openModal(name: ModalName) {
   closeAll(false);
   if (name === 'records') fillRecords();
+  if (name === 'back') fillLevelChips();
   modals[name].hidden = false;
   game.paused = true;
   game.pointerCancel();
@@ -92,44 +163,61 @@ function openModal(name: ModalName) {
 
 function closeAll(resume = true) {
   for (const m of Object.values(modals)) m.hidden = true;
-  if (resume && !game.over && !startShowing) game.paused = false;
-}
-
-function fmtTime(t: number) {
-  const d = new Date(t);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  if (resume && !game.over && !game.cleared && !startShowing) game.paused = false;
 }
 
 function fillRecords() {
-  const r = loadRecords();
-  const best = Math.max(r.best, game.score);
-  $('rec-clears').textContent = String(r.clears);
-  $('rec-best').textContent = String(best);
-  $('rec-plays').textContent = String(r.plays);
-  const list = $('rec-history');
-  list.replaceChildren();
-  if (!r.history.length) {
-    const li = document.createElement('li');
-    li.className = 'empty';
-    li.textContent = '还没有记录，快去合成星星吧～';
-    list.append(li);
-    return;
-  }
-  for (const h of r.history.slice(0, 12)) {
-    const li = document.createElement('li');
-    const when = document.createElement('span');
-    when.className = 'when';
-    when.textContent = fmtTime(h.at);
-    const pts = document.createElement('span');
-    pts.className = 'pts';
-    pts.textContent = `${h.score} 分`;
-    const tag = document.createElement('span');
-    tag.className = h.cleared ? 'tag' : 'tag no';
-    tag.textContent = h.cleared ? '已通关' : '未通关';
-    li.append(when, pts, tag);
-    list.append(li);
-  }
+  records = loadRecords();
+  const cleared = records.levels.filter((l) => l.clears > 0).length;
+  $('rec-progress').textContent = `${cleared}/${LEVELS.length}`;
+  $('rec-clears').textContent = String(records.levels.reduce((n, l) => n + l.clears, 0));
+  $('rec-plays').textContent = String(records.plays);
+  const list = $('rec-levels');
+  list.replaceChildren(
+    ...LEVELS.map((lv, i) => {
+      const r = records.levels[i];
+      const locked = i > records.unlocked;
+      const li = document.createElement('li');
+      if (i === game.levelIndex) li.className = 'now';
+      const num = document.createElement('span');
+      num.className = 'num';
+      num.textContent = String(i + 1);
+      const info = document.createElement('span');
+      info.className = 'info';
+      const name = document.createElement('b');
+      name.textContent = lv.name;
+      const meta = document.createElement('small');
+      const best = Math.max(r.best, i === game.levelIndex ? game.score : 0);
+      meta.textContent = `目标 ${lv.target} · 最佳 ${best} 分${r.bestTimeMs ? ` · ${fmtDuration(r.bestTimeMs)}` : ''}`;
+      info.append(name, meta);
+      const tag = document.createElement('span');
+      tag.className = r.clears ? 'tag' : locked ? 'tag lock' : 'tag no';
+      tag.textContent = r.clears ? `已通关${r.clears > 1 ? ` ×${r.clears}` : ''}` : locked ? '未解锁' : '未通关';
+      li.append(num, info, tag);
+      return li;
+    }),
+  );
+}
+
+function fillLevelChips() {
+  const box = $('level-chips');
+  box.replaceChildren(
+    ...LEVELS.map((lv, i) => {
+      const b = document.createElement('button');
+      const locked = i > records.unlocked;
+      b.className = `chip${i === game.levelIndex ? ' now' : ''}${records.levels[i].clears ? ' done' : ''}`;
+      b.textContent = String(i + 1);
+      b.disabled = locked;
+      b.title = locked ? `第 ${i + 1} 关（未解锁）` : `第 ${i + 1} 关 ${lv.name}`;
+      b.setAttribute('aria-label', b.title);
+      b.addEventListener('click', () => {
+        sfx.click();
+        if (i === game.levelIndex) retryLevel();
+        else enterLevel(i);
+      });
+      return b;
+    }),
+  );
 }
 
 for (const m of Object.values(modals)) {
@@ -153,14 +241,15 @@ const click = (id: string, fn: () => void) =>
 
 click('btn-records', () => openModal('records'));
 click('btn-back', () => openModal('back'));
-click('btn-restart', restart);
-click('btn-again', restart);
-click('btn-win-restart', restart);
-click('btn-back-restart', restart);
-click('btn-continue', () => closeAll());
+click('btn-restart', retryLevel);
+click('btn-again', retryLevel);
+click('btn-back-restart', retryLevel);
+click('btn-win-replay', retryLevel);
+click('btn-win-next', () => enterLevel(game.levelIndex >= LEVELS.length - 1 ? 0 : game.levelIndex + 1));
+click('btn-back-first', () => enterLevel(0));
 click('btn-over-records', () => openModal('records'));
 click('btn-clear-records', () => {
-  clearRecords();
+  records = clearRecords(game.levelIndex);
   fillRecords();
 });
 
@@ -370,7 +459,10 @@ function beginGame(e: Event) {
   sfx.startCue();
   startLayer.classList.add('leaving');
   window.setTimeout(() => (startLayer.hidden = true), 320);
-  if (!Object.values(modals).some((m) => !m.hidden)) game.paused = false;
+  if (!Object.values(modals).some((m) => !m.hidden)) {
+    game.paused = false;
+    showLevelToast();
+  }
 }
 startLayer.addEventListener('click', beginGame);
 window.addEventListener('keydown', (e) => {
@@ -414,6 +506,7 @@ function layout() {
 void document.fonts?.load('400 40px Caprasimo').catch(() => undefined);
 window.addEventListener('resize', layout);
 layout();
+syncLevelUi();
 game.start();
 
 Object.assign(window as unknown as Record<string, unknown>, { __starlight: game, __starlightAudio: sfx });

@@ -1,6 +1,5 @@
 import Matter from 'matter-js';
 import {
-  COLORS,
   COMBO_WINDOW_MS,
   DANGER_LOSE_MS,
   DANGER_WARN_MS,
@@ -8,14 +7,13 @@ import {
   DROP_COOLDOWN_MS,
   MERGE_CHAIN_DELAY_MS,
   LAYOUT,
+  LEVELS,
   MAX_TIER,
-  PAIR_CHANCE,
   PAIR_OFFSET,
-  SEED_PILE,
   SHAKE_COOLDOWN_MS,
-  TARGET_SCORE,
   TIERS,
   type ColorId,
+  type LevelDef,
 } from './config';
 import { sfx } from './audio';
 import { Effects } from './effects';
@@ -79,7 +77,7 @@ export type Held =
 
 export interface GameEvents {
   onScore(score: number): void;
-  onWin(score: number): void;
+  onWin(score: number, elapsedMs: number): void;
   onGameOver(score: number): void;
   onDanger(active: boolean): void;
 }
@@ -125,6 +123,13 @@ export class Game {
   dangerMs = 0;
   dangerOn = false;
   time = 0;
+  levelIndex = 0;
+  private levelStartAt = 0;
+  /** Play time of the current level (pauses excluded), frozen once it is cleared. */
+  clearedAfterMs = 0;
+  private baffleBodies: MBody[] = [];
+  /** Bumped on every reset so delayed win / game-over callbacks of an abandoned board are dropped. */
+  private runId = 0;
   /** Left end of the progress bar; pushed right when the score text grows to 3+ digits. */
   barX0 = LAYOUT.bar.x0;
 
@@ -138,7 +143,9 @@ export class Game {
   constructor(
     canvas: HTMLCanvasElement,
     private events: GameEvents,
+    level = 0,
   ) {
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, level));
     this.engine = Engine.create({
       gravity: { x: 0, y: GRAVITY / 1000, scale: 0.001 },
       positionIterations: 10,
@@ -146,23 +153,36 @@ export class Game {
     });
     this.renderer = new Renderer(canvas, this);
     this.buildStatics();
+    this.buildBaffles();
     Events.on(this.engine, 'collisionStart', (e) => this.onCollision(e.pairs, true));
     Events.on(this.engine, 'collisionActive', (e) => this.onCollision(e.pairs, false));
     this.reset();
   }
 
+  get level(): LevelDef {
+    return LEVELS[this.levelIndex];
+  }
+
+  get levelCount() {
+    return LEVELS.length;
+  }
+
+  get elapsedMs() {
+    return this.cleared ? this.clearedAfterMs : this.time - this.levelStartAt;
+  }
+
   // ---------------------------------------------------------------- world
 
+  // Matter's setStatic() forces friction 1 / restitution 0, so materials are applied afterwards.
+  private static material(b: MBody, friction: number, restitution: number) {
+    b.friction = friction;
+    b.frictionStatic = friction > 0 ? 0.5 : 0;
+    b.restitution = restitution;
+    return b;
+  }
+
   private buildStatics() {
-    // Matter's setStatic() forces friction 1 / restitution 0, so materials are applied afterwards.
-    // Any non-zero friction on the baffles turns sticky at low speed (warm-started tangent
-    // impulses), so they are frictionless and the air drag alone sets the slide speed.
-    const material = (b: MBody, friction: number, restitution: number) => {
-      b.friction = friction;
-      b.frictionStatic = friction > 0 ? 0.5 : 0;
-      b.restitution = restitution;
-      return b;
-    };
+    const material = Game.material;
     const statics: MBody[] = [];
     for (const x of [-60, DESIGN_W + 60]) {
       statics.push(material(Bodies.rectangle(x, 400, 120, 2400, { isStatic: true, label: 'wall' }), 0, 0.3));
@@ -170,16 +190,6 @@ export class Game {
 
     // invisible lid at the top of the play area so a hard shake can never fling stars out
     statics.push(material(Bodies.rectangle(DESIGN_W / 2, LAYOUT.playTop - 60, DESIGN_W + 240, 120, { isStatic: true, label: 'lid' }), 0, 0.2));
-
-    for (const b of baffleGeometry()) {
-      const body = Bodies.rectangle(b.cx, b.cy, b.len, b.thickness, {
-        isStatic: true,
-        angle: b.angle,
-        chamfer: { radius: b.thickness / 2 - 0.5 },
-        label: 'baffle',
-      });
-      statics.push(material(body, 0, 0.5));
-    }
 
     // Sand: chain of thick slabs whose top faces trace the wave.
     const pts = waveSamples(12).map(([x]) => [x, groundY(x)] as const);
@@ -195,6 +205,37 @@ export class Game {
       statics.push(material(body, 0.3, 0.15));
     }
     Composite.add(this.engine.world, statics);
+  }
+
+  /**
+   * Any non-zero friction on the baffles turns sticky at low speed (warm-started tangent
+   * impulses), so they are frictionless and the air drag alone sets the slide speed.
+   */
+  private buildBaffles() {
+    if (this.baffleBodies.length) Composite.remove(this.engine.world, this.baffleBodies);
+    this.baffleBodies = baffleGeometry(this.level.baffles).map((b) =>
+      Game.material(
+        Bodies.rectangle(b.cx, b.cy, b.len, b.thickness, {
+          isStatic: true,
+          angle: b.angle,
+          chamfer: { radius: b.thickness / 2 - 0.5 },
+          label: 'baffle',
+        }),
+        0,
+        0.5,
+      ),
+    );
+    Composite.add(this.engine.world, this.baffleBodies);
+  }
+
+  /** Swaps in another level's baffles and starting pile; the board starts over from scratch. */
+  loadLevel(index: number) {
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+    for (const p of this.pieces) Composite.remove(this.engine.world, Game.owner(p));
+    this.pieces = [];
+    this.buildBaffles();
+    this.renderer.drawBackground();
+    this.reset();
   }
 
   private makePiece(color: ColorId, tier: number, part: MBody): Piece {
@@ -316,6 +357,7 @@ export class Game {
   // ---------------------------------------------------------------- lifecycle
 
   reset() {
+    this.runId += 1;
     for (const p of this.pieces) Composite.remove(this.engine.world, Game.owner(p));
     this.pieces = [];
     this.ghosts = [];
@@ -334,7 +376,8 @@ export class Game {
     this.held = null;
     this.lastColors = [];
 
-    for (const s of SEED_PILE) this.addSingle(s.color, s.tier, s.x, s.y);
+    for (const s of this.level.seed) this.addSingle(s.color, s.tier, s.x, s.y);
+    for (const p of this.level.pairs ?? []) this.addPair(p.colors, p.x, p.y, p.angle);
     this.mergesEnabled = false;
     for (let i = 0; i < 900; i++) Engine.update(this.engine, STEP_MS);
     this.candidates = [];
@@ -351,6 +394,8 @@ export class Game {
     }
     this.heldX = this.heldTargetX = DESIGN_W / 2;
     this.nextSpawnAt = this.time + 250;
+    this.levelStartAt = this.time;
+    this.clearedAfterMs = 0;
     this.events.onScore(0);
   }
 
@@ -381,7 +426,7 @@ export class Game {
       this.updateDanger(dt);
       this.updateGhosts(dt);
       this.effects.update(dt);
-      const target = Math.min(1, this.score / TARGET_SCORE);
+      const target = Math.min(1, this.score / this.level.target);
       this.displayProgress += (target - this.displayProgress) * (1 - Math.exp(-dt * 5));
       this.twinkleT -= dt;
       if (this.twinkleT <= 0) {
@@ -397,17 +442,18 @@ export class Game {
 
   private pickColor(exclude?: ColorId): ColorId {
     for (let tries = 0; tries < 10; tries++) {
-      const c = COLORS[(Math.random() * COLORS.length) | 0];
+      const palette = this.level.colors;
+      const c = palette[(Math.random() * palette.length) | 0];
       if (c === exclude) continue;
       const recent = this.lastColors.slice(-2);
       if (recent.length === 2 && recent[0] === c && recent[1] === c) continue;
       return c;
     }
-    return COLORS.find((c) => c !== exclude) ?? 'orange';
+    return this.level.colors.find((c) => c !== exclude) ?? 'orange';
   }
 
   private spawnHeld() {
-    if (Math.random() < PAIR_CHANCE) {
+    if (Math.random() < this.level.pairChance) {
       const a = this.pickColor();
       const b = this.pickColor(a);
       this.held = { kind: 'pair', colors: [a, b] };
@@ -437,7 +483,7 @@ export class Game {
 
   pointerDown(x: number, y: number) {
     sfx.unlock();
-    if (this.over || this.paused || y < LAYOUT.playTop) return false;
+    if (this.over || this.cleared || this.paused || y < LAYOUT.playTop) return false;
     this.aiming = true;
     this.heldTargetX = x;
     this.lastAimTick = x;
@@ -468,7 +514,7 @@ export class Game {
   }
 
   private drop() {
-    if (!this.held || this.over || this.paused || this.heldPop < 0.75) return;
+    if (!this.held || this.over || this.cleared || this.paused || this.heldPop < 0.75) return;
     const x = this.clampHeldX(this.heldTargetX);
     const y = LAYOUT.heldY;
     const spawned =
@@ -488,7 +534,7 @@ export class Game {
   }
 
   private updateHeld(dt: number) {
-    if (!this.held && !this.over && this.time >= this.nextSpawnAt) this.spawnHeld();
+    if (!this.held && !this.over && !this.cleared && this.time >= this.nextSpawnAt) this.spawnHeld();
     if (!this.held) return;
     const target = this.clampHeldX(this.heldTargetX);
     this.heldX += (target - this.heldX) * (1 - Math.exp(-dt * 24));
@@ -647,7 +693,7 @@ export class Game {
    * own random share and direction around `bias` (-1 left .. 1 right). The held piece is untouched.
    */
   shake(strength: number, bias = 0) {
-    if (this.paused || this.over || this.time - this.lastShakeAt < SHAKE_COOLDOWN_MS) return false;
+    if (this.paused || this.over || this.cleared || this.time - this.lastShakeAt < SHAKE_COOLDOWN_MS) return false;
     this.lastShakeAt = this.time;
     const s = Math.max(0.2, Math.min(1, strength));
     const maxStep = 14 * s + 3;
@@ -680,11 +726,18 @@ export class Game {
   private addScore(points: number) {
     this.score += points;
     this.events.onScore(this.score);
-    if (!this.cleared && this.score >= TARGET_SCORE) {
+    if (!this.cleared && !this.over && this.score >= this.level.target) {
+      this.clearedAfterMs = this.time - this.levelStartAt;
       this.cleared = true;
+      this.held = null;
+      this.aiming = false;
+      this.dangerMs = 0;
+      this.setDanger(false);
       this.effects.confetti(DESIGN_W);
       sfx.win();
-      window.setTimeout(() => this.events.onWin(this.score), 700);
+      // chain merges still settling in the next moment count toward the shown score
+      const run = this.runId;
+      window.setTimeout(() => run === this.runId && this.events.onWin(this.score, this.clearedAfterMs), 900);
     }
   }
 
@@ -771,7 +824,7 @@ export class Game {
   }
 
   private updateDanger(dt: number) {
-    if (this.over) return;
+    if (this.over || this.cleared) return;
     let over = false;
     for (const p of this.pieces) {
       if (!p.landed || this.time - p.bornAt < 1200) continue;
@@ -791,7 +844,8 @@ export class Game {
       this.aiming = false;
       this.setDanger(false);
       sfx.lose();
-      window.setTimeout(() => this.events.onGameOver(this.score), 450);
+      const run = this.runId;
+      window.setTimeout(() => run === this.runId && this.events.onGameOver(this.score), 450);
     }
   }
 }

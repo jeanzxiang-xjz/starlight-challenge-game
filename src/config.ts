@@ -3,8 +3,6 @@
 export const DESIGN_W = 592;
 export const DESIGN_H = 1210;
 
-export const TARGET_SCORE = 300;
-
 export const LAYOUT = {
   navY: 51,
   scoreY: 123,
@@ -24,10 +22,6 @@ export interface Segment {
 }
 
 export const BAFFLE_THICKNESS = 14;
-export const BAFFLES: Segment[] = [
-  { x0: 113, y0: 532, x1: 242, y1: 573 },
-  { x0: 326, y0: 732, x1: 455, y1: 774 },
-];
 
 // Top edge of the sand, sampled column by column from the recording.
 export const WAVE_POINTS: [number, number][] = [
@@ -95,7 +89,6 @@ export const TIERS: TierDef[] = [
 export const MAX_TIER = TIERS.length - 1;
 
 export const PAIR_OFFSET = 31;
-export const PAIR_CHANCE = 0.2;
 
 export const COMBO_WINDOW_MS = 1100;
 export const DROP_COOLDOWN_MS = 520;
@@ -111,23 +104,149 @@ export interface SeedPiece {
   tier: number;
 }
 
-// Starting pile, transcribed from the first frame of the recording.
-export const SEED_PILE: SeedPiece[] = [
-  { x: 46, y: 679, color: 'teal', tier: 1 },
-  { x: 122, y: 676, color: 'pink', tier: 0 },
-  { x: 71, y: 771, color: 'orange', tier: 1 },
-  { x: 166, y: 758, color: 'teal', tier: 0 },
-  { x: 244, y: 744, color: 'blue', tier: 0 },
-  { x: 27, y: 832, color: 'purple', tier: 0 },
-  { x: 144, y: 832, color: 'blue', tier: 1 },
-  { x: 212, y: 792, color: 'pink', tier: 0 },
-  { x: 308, y: 789, color: 'pink', tier: 1 },
-  { x: 250, y: 882, color: 'pink', tier: 2 },
-  { x: 406, y: 842, color: 'blue', tier: 2 },
-  { x: 542, y: 783, color: 'orange', tier: 1 },
-  { x: 557, y: 704, color: 'orange', tier: 0 },
-  { x: 525, y: 892, color: 'purple', tier: 2 },
-  { x: 46, y: 908, color: 'teal', tier: 1 },
-  { x: 125, y: 904, color: 'pink', tier: 0 },
-  { x: 343, y: 935, color: 'pink', tier: 1 },
+export interface SeedPair {
+  x: number;
+  y: number;
+  colors: [ColorId, ColorId];
+  angle?: number;
+}
+
+export interface LevelDef {
+  name: string;
+  target: number;
+  /**
+   * Every gap between two baffles, a baffle and a side wall, or a baffle and the sand is wider
+   * than the largest bubble (126 px + rope), or the baffle is sealed against the wall and slopes
+   * away from it, so nothing can wedge for good.
+   */
+  baffles: Segment[];
+  seed: SeedPiece[];
+  pairs?: SeedPair[];
+  /** Chance that the next held piece is a linked pair. */
+  pairChance: number;
+  /** Colors the held pieces are drawn from; fewer colors means more merges. */
+  colors: ColorId[];
+}
+
+const s = (x: number, y: number, color: ColorId, tier: number): SeedPiece => ({ x, y, color, tier });
+
+export const LEVELS: LevelDef[] = [
+  {
+    name: '初遇星光',
+    target: 80,
+    baffles: [{ x0: 200, y0: 600, x1: 360, y1: 628 }],
+    seed: [
+      s(470, 905, 'teal', 2),
+      s(372, 930, 'teal', 1),
+      s(420, 850, 'teal', 0),
+      s(120, 880, 'pink', 2),
+      s(236, 895, 'pink', 1),
+      s(52, 925, 'orange', 0),
+      s(196, 850, 'blue', 0),
+      s(300, 915, 'purple', 0),
+      s(556, 905, 'blue', 1),
+      s(540, 830, 'orange', 1),
+      s(30, 870, 'purple', 0),
+    ],
+    pairChance: 0.12,
+    colors: COLORS,
+  },
+  {
+    // the reference layout, pulled in from the walls so the gaps clear a hollow star and lowered a little
+    name: '双星滑道',
+    target: 130,
+    baffles: [
+      { x0: 150, y0: 575, x1: 279, y1: 616 },
+      { x0: 311, y0: 775, x1: 440, y1: 817 },
+    ],
+    seed: [
+      s(71, 771, 'orange', 1),
+      s(27, 832, 'teal', 0),
+      s(144, 832, 'blue', 1),
+      s(212, 792, 'pink', 0),
+      s(250, 882, 'pink', 2),
+      s(420, 915, 'purple', 2),
+      s(545, 905, 'purple', 1),
+      s(46, 908, 'teal', 1),
+      s(125, 904, 'pink', 0),
+      s(343, 935, 'pink', 1),
+      s(490, 850, 'purple', 0),
+    ],
+    pairChance: 0.15,
+    colors: COLORS,
+  },
+  {
+    name: '交错星阵',
+    target: 160,
+    baffles: [
+      { x0: 140, y0: 585, x1: 230, y1: 610 },
+      { x0: 452, y0: 600, x1: 380, y1: 625 },
+      { x0: 250, y0: 790, x1: 350, y1: 812 },
+    ],
+    seed: [
+      s(60, 886, 'orange', 2),
+      s(160, 882, 'orange', 1),
+      s(110, 822, 'orange', 0),
+      s(510, 896, 'teal', 2),
+      s(410, 942, 'teal', 1),
+      s(458, 872, 'teal', 0),
+      s(300, 900, 'pink', 2),
+      s(365, 930, 'purple', 0),
+      s(565, 830, 'blue', 0),
+      s(30, 800, 'purple', 0),
+      s(250, 850, 'blue', 0),
+      s(220, 905, 'purple', 1),
+    ],
+    pairChance: 0.15,
+    colors: COLORS,
+  },
+  {
+    name: '星河漏斗',
+    target: 210,
+    baffles: [
+      { x0: -12, y0: 600, x1: 150, y1: 655 },
+      { x0: 604, y0: 600, x1: 442, y1: 655 },
+    ],
+    seed: [
+      s(300, 900, 'purple', 2),
+      s(200, 885, 'purple', 1),
+      s(212, 818, 'purple', 0),
+      s(420, 923, 'pink', 2),
+      s(520, 912, 'pink', 1),
+      s(470, 860, 'pink', 0),
+      s(50, 889, 'teal', 2),
+      s(575, 900, 'orange', 1),
+      s(560, 820, 'blue', 0),
+      s(360, 820, 'teal', 0),
+    ],
+    pairs: [
+      { x: 130, y: 830, colors: ['blue', 'orange'] },
+    ],
+    pairChance: 0.15,
+    colors: COLORS,
+  },
+  {
+    name: '终极星光',
+    target: 250,
+    baffles: [
+      { x0: 140, y0: 600, x1: 215, y1: 622 },
+      { x0: 452, y0: 600, x1: 377, y1: 622 },
+      { x0: -12, y0: 765, x1: 40, y1: 782 },
+      { x0: 604, y0: 790, x1: 555, y1: 805 },
+    ],
+    seed: [
+      s(44, 908, 'pink', 1),
+      s(151, 866, 'pink', 2),
+      s(95, 842, 'pink', 0),
+      s(258, 903, 'orange', 1),
+      s(365, 920, 'orange', 2),
+      s(310, 850, 'orange', 0),
+      s(455, 932, 'blue', 1),
+      s(545, 905, 'teal', 1),
+      s(500, 870, 'teal', 0),
+      s(200, 815, 'purple', 0),
+    ],
+    pairChance: 0.15,
+    colors: COLORS,
+  },
 ];

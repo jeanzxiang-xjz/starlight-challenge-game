@@ -24,6 +24,7 @@
             </svg>
           </button>
           <h1>星光挑战</h1>
+          <span class="level-chip" id="level-chip">第 1/5 关</span>
           <button class="records-btn" id="btn-records">
             <svg class="medal" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
               <path d="M9 1.5h6l-1 5h-4z" fill="#f2a23a" />
@@ -44,12 +45,18 @@
         <div class="score-row">
           <svg class="spk" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" /></svg>
           <span class="lbl">得分</span>
-          <b id="score">0</b><span class="max">/300</span>
+          <b id="score">0</b><span class="max" id="score-max">/80</span>
           <svg class="spk" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" /></svg>
         </div>
         <div class="gift-label">星光膨胀</div>
 
         <div class="warn-toast" id="warn">星星快溢出啦！</div>
+
+        <div class="level-toast" id="level-toast" aria-live="polite">
+          <span class="lt-num" id="lt-num">第 1/5 关</span>
+          <b class="lt-name" id="lt-name">初遇星光</b>
+          <span class="lt-goal" id="lt-goal">目标 80 分</span>
+        </div>
 
         <button class="restart" id="btn-restart">
           <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true">
@@ -77,11 +84,11 @@
             <button class="close" data-close aria-label="关闭">×</button>
             <h2>通关记录</h2>
             <div class="stats">
+              <div><b id="rec-progress">0/5</b><span>已通关卡</span></div>
               <div><b id="rec-clears">0</b><span>通关次数</span></div>
-              <div><b id="rec-best">0</b><span>历史最高</span></div>
               <div><b id="rec-plays">0</b><span>挑战局数</span></div>
             </div>
-            <ol class="history" id="rec-history"></ol>
+            <ol class="level-list" id="rec-levels"></ol>
             <div class="actions">
               <button class="ghost" id="btn-clear-records">清空记录</button>
               <button class="primary" data-close>继续游戏</button>
@@ -93,12 +100,12 @@
           <div class="card">
             <div class="badge sad">✦</div>
             <h2>星星溢出啦</h2>
-            <p class="sub">星星堆过了警戒线，本局结束</p>
-            <div class="final"><span>本局得分</span><b id="over-score">0</b></div>
-            <p class="best">历史最高 <b id="over-best">0</b></p>
+            <p class="sub" id="over-sub">星星堆过了警戒线，本关挑战失败</p>
+            <div class="final"><span>本关得分</span><b id="over-score">0</b></div>
+            <p class="best">本关最佳 <b id="over-best">0</b> 分 · 目标 <b id="over-target">80</b> 分</p>
             <div class="actions">
               <button class="ghost" id="btn-over-records">通关记录</button>
-              <button class="primary" id="btn-again">再来一局</button>
+              <button class="primary" id="btn-again">再试本关</button>
             </div>
           </div>
         </div>
@@ -106,13 +113,14 @@
         <div class="modal" id="modal-win" hidden>
           <div class="card win">
             <div class="badge gift"></div>
-            <h2>挑战成功！</h2>
-            <p class="sub">星光膨胀已解锁，继续合成冲击更高分吧</p>
-            <div class="final"><span>当前得分</span><b id="win-score">300</b></div>
-            <p class="best">累计通关 <b id="win-clears">1</b> 次</p>
+            <h2 id="win-title">第 1 关通关！</h2>
+            <p class="sub" id="win-sub">「初遇星光」已点亮</p>
+            <div class="level-dots" id="win-dots" aria-hidden="true"></div>
+            <div class="final"><span>本关得分</span><b id="win-score">80</b></div>
+            <p class="best">用时 <b id="win-time">0:00</b> · 本关最佳 <b id="win-best">80</b> 分</p>
             <div class="actions">
-              <button class="ghost" id="btn-win-restart">重新开始</button>
-              <button class="primary" id="btn-continue">继续挑战</button>
+              <button class="ghost" id="btn-win-replay">重玩本关</button>
+              <button class="primary" id="btn-win-next">下一关（第 2 关）</button>
             </div>
           </div>
         </div>
@@ -134,11 +142,16 @@
               <span class="status" id="motion-status"></span>
               <button class="mini" id="btn-motion" hidden>开启摇一摇</button>
             </div>
+            <div class="level-pick">
+              <span class="label">选关</span>
+              <div class="chips" id="level-chips"></div>
+            </div>
             <p class="tip">小技巧：摇一摇手机（电脑按空格键）能晃动星星</p>
             <div class="actions">
-              <button class="ghost" id="btn-back-restart">重新开始</button>
+              <button class="ghost" id="btn-back-restart">重玩本关</button>
               <button class="primary" data-close>继续游戏</button>
             </div>
+            <button class="link" id="btn-back-first">回到第 1 关</button>
           </div>
         </div>
       </div>
