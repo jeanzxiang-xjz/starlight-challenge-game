@@ -82,6 +82,8 @@ export interface GameEvents {
   onWin(score: number, elapsedMs: number): void;
   onGameOver(score: number): void;
   onDanger(active: boolean): void;
+  /** Third merge burst (+16 before combo). Battle mode uses this to send a light干扰. */
+  onBurst?(points: number, color: ColorId): void;
 }
 
 // Strong air drag gives the reference's floaty fall: ~615 px/s terminal speed reached in ~0.18 s.
@@ -145,6 +147,9 @@ export class Game {
   private accumulator = 0;
   private lastFrame = 0;
   private twinkleT = 0;
+  /** Drop-sequence RNG; battle rounds replace Math.random with a shared seed. */
+  rng: () => number = Math.random;
+  battleMode = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -452,7 +457,7 @@ export class Game {
   private pickColor(exclude?: ColorId): ColorId {
     for (let tries = 0; tries < 10; tries++) {
       const palette = this.level.colors;
-      const c = palette[(Math.random() * palette.length) | 0];
+      const c = palette[(this.rng() * palette.length) | 0];
       if (c === exclude) continue;
       const recent = this.lastColors.slice(-2);
       if (recent.length === 2 && recent[0] === c && recent[1] === c) continue;
@@ -462,7 +467,7 @@ export class Game {
   }
 
   private spawnHeld() {
-    if (Math.random() < this.level.pairChance) {
+    if (this.rng() < this.level.pairChance) {
       const a = this.pickColor();
       const b = this.pickColor(a);
       this.held = { kind: 'pair', colors: [a, b] };
@@ -653,6 +658,7 @@ export class Game {
       this.effects.bigBurst(mx, my, color);
       sfx.burst(this.combo);
       this.nudgeAround(mx, my);
+      this.events.onBurst?.(points, color);
     } else {
       const np = this.addSingle(color, tier + 1, mx, my);
       const startR = TIERS[tier].radius;
@@ -893,5 +899,62 @@ export class Game {
       const run = this.runId;
       window.setTimeout(() => run === this.runId && this.events.onGameOver(this.score), 450);
     }
+  }
+
+  /** Compact board state for the opponent mini-window. Physics stays local. */
+  snapshot() {
+    return {
+      lv: this.levelIndex,
+      sc: this.score,
+      tg: this.level.target,
+      ov: this.over,
+      cl: this.cleared,
+      hx: Math.round(this.heldX),
+      hk: (!this.held ? 0 : this.held.kind === 'single' ? 1 : 2) as 0 | 1 | 2,
+      hc: this.held ? [...this.held.colors] : [],
+      ps: this.pieces
+        .filter((p) => !p.dead)
+        .map((p) => ({
+          x: Math.round(p.part.position.x),
+          y: Math.round(p.part.position.y),
+          r: Math.round(p.r),
+          c: p.color,
+          t: p.tier,
+          a: Math.round((Game.isLinked(p) ? p.part.angle : p.tilt) * 100) / 100,
+        })),
+    };
+  }
+
+  /**
+   * Incoming battle干扰: a light board tremble plus one small star dropped in from the top.
+   * Weaker than a 震一震 tap, with a hard speed cap so stars stay inside the box.
+   */
+  interfere(color: ColorId) {
+    if (this.over || this.cleared) return;
+    this.effects.shake = Math.max(this.effects.shake, 4.2);
+    const maxStep = 6.5;
+    for (const p of this.pieces) {
+      if (p.dead) continue;
+      p.landed = true;
+      p.sqAngle = Math.PI / 2;
+      p.sqv += 1.1 + Math.random() * 0.6;
+      const owner = Game.owner(p);
+      const v = Body.getVelocity(owner);
+      let nx = v.x + (Math.random() * 2 - 1) * 2.4;
+      let ny = v.y - (1.2 + Math.random() * 1.6);
+      const m = Math.hypot(nx, ny);
+      if (m > maxStep) {
+        nx *= maxStep / m;
+        ny *= maxStep / m;
+      }
+      Body.setVelocity(owner, { x: nx, y: ny });
+    }
+    const r = TIERS[0].radius;
+    const x = r + 8 + Math.random() * (DESIGN_W - 2 * r - 16);
+    const y = LAYOUT.playTop + r + 10;
+    const star = this.addSingle(color, 0, x, y);
+    star.pop = 1.08;
+    Body.setVelocity(star.part, { x: 0, y: 1.1 });
+    sfx.recvJam();
   }
 }

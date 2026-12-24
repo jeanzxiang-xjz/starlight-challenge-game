@@ -5,6 +5,10 @@ import { Game } from './game';
 import { sfx } from './audio';
 import { ShakeButton } from './shakeButton';
 import { clearRecords, loadRecords, recordAttempt, recordClear, setCurrentLevel, type Records } from './records';
+import { BattleMatch } from './battle';
+import { drawMiniBoard } from './render/mini';
+import { isRoomCode } from './rng';
+import type { Snapshot } from './net/protocol';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -22,6 +26,10 @@ const modals = {
   over: $('modal-over'),
   win: $('modal-win'),
   back: $('modal-back'),
+  lobby: $('modal-lobby'),
+  round: $('modal-round'),
+  match: $('modal-match'),
+  drop: $('modal-drop'),
 };
 type ModalName = keyof typeof modals;
 
@@ -32,6 +40,14 @@ let gameRef: Game | null = null;
 let records: Records = loadRecords();
 /** The current level attempt has not been written to the records yet. */
 let attemptOpen = true;
+let battle: BattleMatch | null = null;
+let battleLive = false;
+let oppSnap: Snapshot | null = null;
+let oppCollapsed = false;
+const oppPanel = $('opp-panel');
+const oppCanvas = $<HTMLCanvasElement>('opp-canvas');
+const jamToast = $('jam-toast');
+const pendingRoom = new URLSearchParams(location.search).get('room') ?? '';
 
 function renderScore(score: number) {
   scoreEl.textContent = String(score);
@@ -50,6 +66,10 @@ const game = new Game(
       }
     },
     onWin(score, elapsedMs) {
+      if (battleLive && battle) {
+        battle.noteLocalClear(elapsedMs, score);
+        return;
+      }
       const level = game.levelIndex;
       attemptOpen = false;
       records = recordClear(level, score, elapsedMs);
@@ -57,6 +77,10 @@ const game = new Game(
       openModal('win');
     },
     onGameOver(score) {
+      if (battleLive && battle) {
+        battle.noteLocalOverflow(score);
+        return;
+      }
       const level = game.levelIndex;
       attemptOpen = false;
       records = recordAttempt(level, score);
@@ -65,6 +89,9 @@ const game = new Game(
       $('over-best').textContent = String(records.levels[level].best);
       $('over-target').textContent = String(LEVELS[level].target);
       openModal('over');
+    },
+    onBurst(points, color) {
+      if (battleLive && battle) battle.noteBurst(points, color);
     },
     onDanger(active) {
       warnEl.classList.toggle('show', active);
@@ -110,6 +137,12 @@ function closeAttempt() {
 
 /** Same level, back to its starting board. */
 function retryLevel() {
+  if (battleLive) {
+    jamToast.hidden = false;
+    jamToast.textContent = '对战中不能重开本关';
+    window.setTimeout(() => (jamToast.hidden = true), 1400);
+    return;
+  }
   closeAttempt();
   closeAll(false);
   game.reset();
@@ -152,7 +185,7 @@ function fillWin(level: number, score: number, elapsedMs: number) {
 // ---------------------------------------------------------------- modals
 
 function anyOpen() {
-  return startShowing || Object.values(modals).some((m) => !m.hidden);
+  return startShowing || !$('countdown').hidden || Object.values(modals).some((m) => !m.hidden);
 }
 
 function openModal(name: ModalName) {
@@ -167,7 +200,7 @@ function openModal(name: ModalName) {
 
 function closeAll(resume = true) {
   for (const m of Object.values(modals)) m.hidden = true;
-  if (resume && !game.over && !game.cleared && !startShowing) game.paused = false;
+  if (resume && !game.over && !game.cleared && !startShowing && !battleLive) game.paused = false;
 }
 
 function fillRecords() {
@@ -204,6 +237,7 @@ function fillRecords() {
 }
 
 function fillLevelChips() {
+  $('level-pick').hidden = battleLive;
   const box = $('level-chips');
   box.replaceChildren(
     ...LEVELS.map((lv, i) => {
@@ -250,7 +284,10 @@ click('btn-again', retryLevel);
 click('btn-back-restart', retryLevel);
 click('btn-win-replay', retryLevel);
 click('btn-win-next', () => enterLevel(game.levelIndex >= LEVELS.length - 1 ? 0 : game.levelIndex + 1));
-click('btn-back-first', () => enterLevel(0));
+click('btn-back-first', () => {
+  if (battleLive) leaveBattle('已离开对战');
+  else enterLevel(0);
+});
 click('btn-over-records', () => openModal('records'));
 click('btn-clear-records', () => {
   records = clearRecords(game.levelIndex);
@@ -310,6 +347,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // The control bar is its own island: nothing pressed on it ever reaches the board.
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend']) {
   bottomBar.addEventListener(type, (e) => e.stopPropagation());
+  oppPanel.addEventListener(type, (e) => e.stopPropagation());
+  $('modal-lobby').addEventListener(type, (e) => e.stopPropagation());
 }
 for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
   bottomBar.addEventListener(type, (e) => e.preventDefault());
@@ -322,7 +361,7 @@ bottomBar.addEventListener('pointerdown', (e) => {
 document.addEventListener('visibilitychange', () => {
   sfx.setHidden(document.hidden);
   if (document.hidden) shakeBtn.cancel();
-  if (document.hidden && !anyOpen() && !game.over) openModal('back');
+  if (document.hidden && !anyOpen() && !game.over && !battleLive) openModal('back');
 });
 window.addEventListener('blur', () => shakeBtn.cancel());
 window.addEventListener('pagehide', () => shakeBtn.cancel());
@@ -338,23 +377,38 @@ const startLayer = $('start-layer');
 game.paused = true;
 
 /** The tap on the start layer is the gesture that unlocks audio; it never reaches the board. */
-function beginGame(e: Event) {
-  if (!startShowing) return;
-  e.preventDefault();
-  e.stopPropagation();
+function hideStartLayer() {
   startShowing = false;
   sfx.unlock();
   sfx.startCue();
   startLayer.classList.add('leaving');
   window.setTimeout(() => (startLayer.hidden = true), 320);
+}
+
+function beginGame(e: Event) {
+  if (!startShowing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  hideStartLayer();
   if (!Object.values(modals).some((m) => !m.hidden)) {
     game.paused = false;
     showLevelToast();
   }
 }
-startLayer.addEventListener('click', beginGame);
+
+function beginBattle(e: Event) {
+  if (!startShowing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  hideStartLayer();
+  game.paused = true;
+  openLobby();
+}
+
+$('btn-start').addEventListener('click', beginGame);
+$('btn-battle').addEventListener('click', beginBattle);
 window.addEventListener('keydown', (e) => {
-  if (startShowing && (e.code === 'Enter' || e.code === 'Space')) beginGame(e);
+  if (startShowing && e.code === 'Enter') beginGame(e);
 });
 
 // Space mirrors the 震一震 button: a short press is a tap, holding charges, releasing fires.
@@ -366,6 +420,235 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' && shakeBtn.keyUp()) e.preventDefault();
 });
+
+// ---------------------------------------------------------------- battle UI
+
+function setBattleChrome(on: boolean) {
+  battleLive = on;
+  document.body.classList.toggle('battle', on);
+  oppPanel.hidden = !on;
+  $('series-chip').hidden = !on;
+  $('btn-records').hidden = on;
+  if (!on) {
+    oppSnap = null;
+    drawMiniBoard(oppCanvas, null, 0);
+  }
+}
+
+function openLobby() {
+  closeAll(false);
+  game.paused = true;
+  $('lobby-code').hidden = true;
+  $('lobby-share').hidden = true;
+  $('lobby-pick').hidden = false;
+  $('join-row').hidden = !isRoomCode(pendingRoom);
+  $('lobby-hint').textContent = isRoomCode(pendingRoom)
+    ? `好友邀请你加入房间 ${pendingRoom}`
+    : '创建房间，或输入朋友的 4 位码加入';
+  $('lobby-status').textContent = '';
+  if (isRoomCode(pendingRoom)) ($('input-room') as HTMLInputElement).value = pendingRoom;
+  modals.lobby.hidden = false;
+}
+
+function leaveBattle(reason?: string) {
+  battle?.shutdown();
+  battle = null;
+  setBattleChrome(false);
+  closeAll(false);
+  modals.round.hidden = true;
+  modals.match.hidden = true;
+  modals.drop.hidden = true;
+  $('countdown').hidden = true;
+  game.battleMode = false;
+  game.rng = Math.random;
+  game.loadLevel(records.current);
+  game.paused = true;
+  syncLevelUi();
+  if (reason) {
+    $('drop-sub').textContent = reason;
+    modals.drop.hidden = false;
+  } else {
+    openLobby();
+  }
+}
+
+function ensureBattle() {
+  if (battle) return battle;
+  battle = new BattleMatch(game, {
+    onLobby(state) {
+      $('lobby-status').textContent = state.hint;
+      const hosting = state.phase === 'hosting' || state.phase === 'connected';
+      $('lobby-code').hidden = !hosting;
+      if (hosting) $('lobby-code-num').textContent = state.code;
+      $('lobby-share').hidden = state.phase !== 'hosting';
+      $('lobby-pick').hidden = state.phase !== 'idle';
+      $('join-row').hidden = !(state.phase === 'joining' || (state.phase === 'idle' && isRoomCode(($('input-room') as HTMLInputElement).value)));
+      if (state.phase === 'creating') {
+        $('lobby-pick').hidden = true;
+        $('join-row').hidden = true;
+      }
+      if (state.phase === 'connected') {
+        window.setTimeout(() => {
+          modals.lobby.hidden = true;
+          setBattleChrome(true);
+        }, 280);
+      }
+    },
+    onError(message) {
+      $('lobby-status').textContent = message;
+    },
+    onCountdown(n) {
+      const el = $('countdown');
+      if (n === null) {
+        el.hidden = true;
+        return;
+      }
+      el.hidden = false;
+      $('countdown-num').textContent = n === 0 ? '开始' : String(n);
+      syncLevelUi();
+    },
+    onHud(hud) {
+      if (!hud.active) return;
+      $('series-chip').textContent = `${hud.seriesYou} : ${hud.seriesFoe}`;
+      syncLevelUi();
+    },
+    onSnap(snap) {
+      oppSnap = snap;
+      if (!snap) return;
+      $('opp-level').textContent = `对手 · 第 ${snap.lv + 1} 关`;
+      $('opp-score').textContent = String(snap.sc);
+      $('opp-max').textContent = `/${snap.tg}`;
+      oppPanel.classList.toggle('hot', snap.tg > 0 && snap.sc / snap.tg >= 0.8 && !snap.cl);
+      if (!oppCollapsed) drawMiniBoard(oppCanvas, snap, snap.lv);
+    },
+    onJam(kind, pts) {
+      jamToast.hidden = false;
+      jamToast.textContent = kind === 'send' ? `爆星干扰已发出！+${pts ?? 16}` : '受到干扰！棋盘轻震并多了一颗小星';
+      window.setTimeout(() => (jamToast.hidden = true), 1200);
+      if (kind === 'recv') {
+        const flash = $('opp-flash');
+        flash.hidden = false;
+        flash.textContent = `+${pts ?? 16}`;
+        window.setTimeout(() => (flash.hidden = true), 700);
+      }
+    },
+    onRound(info) {
+      const you = battle?.role === 'guest' ? info.guestWins : info.hostWins;
+      const foe = battle?.role === 'guest' ? info.hostWins : info.guestWins;
+      $('round-title').textContent = info.winner === 'you' ? '本小局胜利' : info.winner === 'foe' ? '本小局惜败' : '本小局平局';
+      $('round-sub').textContent = info.reason;
+      $('round-series').textContent = `比分 ${you} : ${foe}`;
+      modals.round.hidden = false;
+      window.setTimeout(() => (modals.round.hidden = true), 1600);
+    },
+    onMatch(info) {
+      modals.round.hidden = true;
+      $('match-title').textContent = info.winner === 'you' ? '你赢了！' : info.winner === 'foe' ? '惜败' : '战平';
+      $('match-sub').textContent = info.reason;
+      $('match-score').textContent = `${info.seriesYou} : ${info.seriesFoe}`;
+      modals.match.hidden = false;
+    },
+    onDisconnect(message, canRetry) {
+      if (!message) {
+        modals.drop.hidden = true;
+        return;
+      }
+      $('drop-sub').textContent = canRetry ? message : message;
+      if (!canRetry) {
+        setBattleChrome(false);
+        modals.drop.hidden = false;
+      } else {
+        jamToast.hidden = false;
+        jamToast.textContent = message;
+      }
+    },
+    onBanner(text) {
+      if (!text) {
+        jamToast.hidden = true;
+        return;
+      }
+      jamToast.hidden = false;
+      jamToast.textContent = text;
+    },
+  });
+  return battle;
+}
+
+click('btn-lobby-close', () => {
+  battle?.shutdown();
+  battle = null;
+  setBattleChrome(false);
+  modals.lobby.hidden = true;
+  game.battleMode = false;
+  game.rng = Math.random;
+  game.loadLevel(records.current);
+  syncLevelUi();
+  game.paused = false;
+  showLevelToast();
+});
+click('btn-create-room', () => {
+  void ensureBattle().createRoom();
+});
+click('btn-show-join', () => {
+  $('join-row').hidden = false;
+  ($('input-room') as HTMLInputElement).focus();
+});
+click('btn-join-room', () => {
+  const code = ($('input-room') as HTMLInputElement).value.trim();
+  if (!isRoomCode(code)) {
+    $('lobby-status').textContent = '请输入 4 位数字房间码';
+    return;
+  }
+  void ensureBattle().joinRoom(code);
+});
+click('btn-copy-code', () => {
+  const code = battle?.code || $('lobby-code-num').textContent || '';
+  void navigator.clipboard.writeText(code).then(
+    () => ($('lobby-status').textContent = '房间码已复制'),
+    () => ($('lobby-status').textContent = `房间码 ${code}`),
+  );
+});
+click('btn-copy-link', () => {
+  const link = battle?.inviteUrl() ?? location.href;
+  void navigator.clipboard.writeText(link).then(
+    () => ($('lobby-status').textContent = '邀请链接已复制'),
+    () => ($('lobby-status').textContent = link),
+  );
+});
+click('btn-rematch', () => {
+  modals.match.hidden = true;
+  battle?.requestRematch();
+});
+click('btn-match-leave', () => leaveBattle());
+click('btn-drop-ok', () => {
+  modals.drop.hidden = true;
+  battle?.shutdown();
+  battle = null;
+  setBattleChrome(false);
+  game.loadLevel(records.current);
+  syncLevelUi();
+  game.paused = false;
+});
+
+oppPanel.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  oppCollapsed = !oppCollapsed;
+  oppPanel.classList.toggle('collapsed', oppCollapsed);
+  if (!oppCollapsed) drawMiniBoard(oppCanvas, oppSnap, oppSnap?.lv ?? game.levelIndex);
+});
+
+$('input-room').addEventListener('keydown', (e) => {
+  if ((e as KeyboardEvent).code === 'Enter') $('btn-join-room').click();
+});
+$('input-room').addEventListener('input', () => {
+  const el = $('input-room') as HTMLInputElement;
+  el.value = el.value.replace(/\D/g, '').slice(0, 4);
+});
+
+if (isRoomCode(pendingRoom)) {
+  $('btn-battle').querySelector('span')!.textContent = `加入房间 ${pendingRoom}`;
+}
 
 // ---------------------------------------------------------------- layout
 
@@ -394,6 +677,7 @@ function layout() {
   barTop = LAYOUT.buttonY - 48 + (designH - DESIGN_H) * 0.35;
   bottomBar.style.top = `${barTop}px`;
   game.renderer.resize(scale, designH, Math.min(window.devicePixelRatio || 1, 3));
+  if (battleLive && !oppCollapsed) drawMiniBoard(oppCanvas, oppSnap, oppSnap?.lv ?? game.levelIndex);
 }
 
 void document.fonts?.load('400 40px Caprasimo').catch(() => undefined);
@@ -402,4 +686,8 @@ layout();
 syncLevelUi();
 game.start();
 
-Object.assign(window as unknown as Record<string, unknown>, { __starlight: game, __starlightAudio: sfx });
+Object.assign(window as unknown as Record<string, unknown>, {
+  __starlight: game,
+  __starlightAudio: sfx,
+  __starlightBattle: () => battle,
+});

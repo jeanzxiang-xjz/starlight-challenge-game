@@ -25,6 +25,7 @@
           </button>
           <h1>星光挑战</h1>
           <span class="level-chip" id="level-chip">第 1/5 关</span>
+          <div class="series-chip" id="series-chip" hidden>0 : 0</div>
           <button class="records-btn" id="btn-records">
             <svg class="medal" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
               <path d="M9 1.5h6l-1 5h-4z" fill="#f2a23a" />
@@ -49,6 +50,16 @@
           <svg class="spk" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" /></svg>
         </div>
         <div class="gift-label">星光膨胀</div>
+
+        <button class="opp-panel" id="opp-panel" hidden type="button" aria-label="对手画面，点击折叠或展开">
+          <div class="opp-head">
+            <span id="opp-level">对手 · 第 1 关</span>
+            <b id="opp-score">0</b><span id="opp-max">/80</span>
+          </div>
+          <canvas id="opp-canvas" width="134" height="168"></canvas>
+          <div class="opp-flash" id="opp-flash" hidden></div>
+        </button>
+        <div class="jam-toast" id="jam-toast" hidden></div>
 
         <div class="warn-toast" id="warn">星星快溢出啦！</div>
 
@@ -87,7 +98,10 @@
             <p class="sub">开启音效，体验更佳</p>
             <button class="start-btn" id="btn-start">
               <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
-              <span>开始游戏</span>
+              <span>单人闯关</span>
+            </button>
+            <button class="start-btn alt" id="btn-battle">
+              <span>双人对战</span>
             </button>
             <p class="start-hint">♪ 背景音乐 · 长按「震一震」蓄力大震</p>
           </div>
@@ -139,6 +153,66 @@
           </div>
         </div>
 
+        <div class="modal" id="modal-lobby" hidden>
+          <div class="card">
+            <button class="close" id="btn-lobby-close" aria-label="关闭">×</button>
+            <h2>双人对战</h2>
+            <p class="sub" id="lobby-hint">创建房间，或输入朋友的 4 位码加入</p>
+            <div class="lobby-code" id="lobby-code" hidden>
+              <span>房间码</span>
+              <b id="lobby-code-num">----</b>
+            </div>
+            <div class="lobby-actions" id="lobby-pick">
+              <button class="primary" id="btn-create-room">创建房间</button>
+              <button class="ghost" id="btn-show-join">输入房间码加入</button>
+            </div>
+            <div class="join-row" id="join-row" hidden>
+              <input id="input-room" inputmode="numeric" maxlength="4" pattern="[0-9]*" placeholder="4 位房间码" autocomplete="off" />
+              <button class="primary" id="btn-join-room">加入</button>
+            </div>
+            <div class="lobby-actions" id="lobby-share" hidden>
+              <button class="ghost" id="btn-copy-code">复制房间码</button>
+              <button class="primary" id="btn-copy-link">复制邀请链接</button>
+            </div>
+            <p class="tip" id="lobby-status"></p>
+          </div>
+        </div>
+
+        <div class="countdown" id="countdown" hidden>
+          <b id="countdown-num">3</b>
+        </div>
+
+        <div class="modal" id="modal-round" hidden>
+          <div class="card small">
+            <h2 id="round-title">本小局胜利</h2>
+            <p class="sub" id="round-sub">先达到本关目标分</p>
+            <p class="best" id="round-series">比分 1 : 0</p>
+          </div>
+        </div>
+
+        <div class="modal" id="modal-match" hidden>
+          <div class="card">
+            <div class="badge" id="match-badge">✦</div>
+            <h2 id="match-title">你赢了！</h2>
+            <p class="sub" id="match-sub">先赢满 3 小局</p>
+            <div class="final"><span>小局比分</span><b id="match-score">3 : 1</b></div>
+            <div class="actions">
+              <button class="ghost" id="btn-match-leave">返回</button>
+              <button class="primary" id="btn-rematch">再来一局</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal" id="modal-drop" hidden>
+          <div class="card small">
+            <h2>连接中断</h2>
+            <p class="sub" id="drop-sub">对手离开或连接断开</p>
+            <div class="actions">
+              <button class="primary" id="btn-drop-ok">返回首页</button>
+            </div>
+          </div>
+        </div>
+
         <div class="modal" id="modal-back" hidden>
           <div class="card small">
             <h2>暂停中</h2>
@@ -151,7 +225,7 @@
                 <span class="label">音效</span><span class="knob"></span>
               </button>
             </div>
-            <div class="level-pick">
+            <div class="level-pick" id="level-pick">
               <span class="label">选关</span>
               <div class="chips" id="level-chips"></div>
             </div>

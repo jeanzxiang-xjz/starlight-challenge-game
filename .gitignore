@@ -4,3 +4,5 @@ dist
 .DS_Store
 test-results
 e2e-output
+e2e-shake-output
+e2e-battle-output

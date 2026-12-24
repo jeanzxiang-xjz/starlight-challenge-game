@@ -663,6 +663,38 @@ class SoftSynth {
     this.blip({ f0: 900, f1: 600, dur: 0.06, gain: 0.08 });
     this.blip({ f0: 1800, dur: 0.03, gain: 0.02, delay: 0.01 });
   }
+
+  /** 3-2-1 countdown tick; the last beat is brighter. */
+  count(n: number) {
+    if (!this.ready()) return;
+    const f = n <= 0 ? 1046.5 : 523.25 + (3 - n) * 80;
+    this.blip({ f0: f, f1: f * 1.02, dur: n <= 0 ? 0.28 : 0.14, gain: 0.12, type: 'triangle' });
+  }
+
+  /** Local burst just launched a light干扰 toward the opponent. */
+  sendJam() {
+    if (!this.ready()) return;
+    this.blip({ f0: 420, f1: 980, dur: 0.16, gain: 0.1, wobble: [18, 0.05] });
+    this.blip({ f0: 1568, dur: 0.12, gain: 0.04, delay: 0.05 });
+  }
+
+  /** Incoming干扰: a short rattle, lighter than 震一震. */
+  recvJam() {
+    if (!this.ready()) return;
+    this.noise({ dur: 0.22, gain: 0.08, freq: 380, type: 'lowpass', q: 0.8, tremolo: 16 });
+    this.blip({ f0: 260, f1: 160, dur: 0.2, gain: 0.1, wobble: [14, 0.1] });
+  }
+
+  roundWin() {
+    if (!this.ready()) return;
+    [659.25, 783.99, 1046.5].forEach((f, i) => this.blip({ f0: f, dur: 0.2, gain: 0.11, type: 'triangle', delay: i * 0.08 }));
+  }
+
+  roundLose() {
+    if (!this.ready()) return;
+    this.blip({ f0: 392, f1: 330, dur: 0.22, gain: 0.1, type: 'triangle' });
+    this.blip({ f0: 294, f1: 247, dur: 0.28, gain: 0.1, type: 'triangle', delay: 0.16 });
+  }
 }
 
 export const sfx = new SoftSynth();

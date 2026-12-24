@@ -1042,3 +1042,254 @@ button {
     transform: translateY(-6px) rotate(-6deg);
   }
 }
+
+/* ---------------------------------------------------------------- battle */
+
+.start-btn.alt {
+  margin-top: 14px;
+  width: 290px;
+  height: 64px;
+  font-size: 24px;
+  background: linear-gradient(180deg, #fff6d8 0%, #ffe091 100%);
+  color: #7a4419;
+  text-shadow: none;
+  box-shadow:
+    0 6px 14px rgba(230, 170, 70, 0.22),
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -3px 0 rgba(220, 170, 80, 0.28);
+  animation: none;
+}
+
+.series-chip {
+  position: absolute;
+  left: 292px;
+  top: 38px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: rgba(255, 248, 230, 0.92);
+  color: #8a4f1c;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 28px;
+  pointer-events: none;
+}
+
+body.battle .records-btn,
+body.battle .gift-label {
+  display: none;
+}
+
+.opp-panel {
+  position: absolute;
+  right: 10px;
+  top: 28px;
+  width: 142px;
+  padding: 6px 6px 7px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 250, 236, 0.72);
+  box-shadow: inset 0 0 0 2px rgba(236, 196, 130, 0.7);
+  color: #5a3517;
+  text-align: left;
+  pointer-events: auto;
+  z-index: 6;
+  backdrop-filter: none;
+}
+
+.opp-panel.hot {
+  animation: opp-hot 0.9s ease-in-out infinite;
+  box-shadow:
+    inset 0 0 0 2px rgba(230, 80, 60, 0.95),
+    0 0 12px rgba(230, 80, 60, 0.45);
+}
+
+.opp-panel.collapsed {
+  width: 142px;
+  padding-bottom: 6px;
+}
+
+.opp-panel.collapsed canvas {
+  display: none;
+}
+
+.opp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 22px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #8a5a2b;
+}
+
+.opp-head span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.opp-head b {
+  font-size: 16px;
+  color: #7a4419;
+}
+
+.opp-head #opp-max {
+  font-size: 11px;
+}
+
+#opp-canvas {
+  display: block;
+  width: 130px;
+  height: 168px;
+  margin-top: 4px;
+  border-radius: 10px;
+  background: #fef9ea;
+}
+
+.opp-flash {
+  position: absolute;
+  right: 8px;
+  top: 36px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: #ffefb0;
+  color: #b5621e;
+  font-size: 14px;
+  font-weight: 800;
+  animation: opp-flash 0.7s ease;
+}
+
+.jam-toast {
+  position: absolute;
+  left: 50%;
+  top: 188px;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 16px;
+  background: rgba(255, 244, 236, 0.94);
+  color: #c24a32;
+  font-size: 16px;
+  font-weight: 800;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(96, 62, 24, 0.22);
+  z-index: 12;
+  pointer-events: none;
+}
+
+.countdown[hidden] {
+  display: none;
+}
+
+.countdown b {
+  font-size: 120px;
+  color: #fff8e8;
+  text-shadow: 0 8px 24px rgba(120, 70, 20, 0.35);
+}
+
+.lobby-code[hidden],
+.lobby-actions[hidden],
+.join-row[hidden] {
+  display: none !important;
+}
+
+.lobby-code {
+  margin: 8px 0 16px;
+  padding: 12px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fff3cf, #ffe6a3);
+}
+
+.lobby-code span {
+  display: block;
+  font-size: 15px;
+  color: #8a5a2b;
+}
+
+.lobby-code b {
+  display: block;
+  margin-top: 2px;
+  font-size: 52px;
+  letter-spacing: 10px;
+  color: #b5621e;
+}
+
+.lobby-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lobby-actions button,
+.join-row button {
+  height: 56px;
+  border-radius: 28px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.lobby-actions .primary,
+.join-row .primary,
+.card .lobby-actions .primary {
+  color: #fff;
+  background: linear-gradient(180deg, #ffbe4d 0%, #ff9a2e 100%);
+}
+
+.lobby-actions .ghost,
+.card .lobby-actions .ghost {
+  color: #8a5a2b;
+  background: linear-gradient(180deg, #fff9e6, #fdedc2);
+  box-shadow: inset 0 0 0 2px rgba(236, 196, 130, 0.6);
+}
+
+.join-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.join-row input {
+  flex: 1;
+  height: 56px;
+  border: 0;
+  border-radius: 18px;
+  padding: 0 14px;
+  font: 800 28px/56px var(--font-cn);
+  letter-spacing: 8px;
+  text-align: center;
+  color: #7a4419;
+  background: #fff9e8;
+  box-shadow: inset 0 0 0 2px rgba(236, 196, 130, 0.7);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@keyframes opp-hot {
+  50% {
+    box-shadow:
+      inset 0 0 0 3px rgba(230, 70, 50, 1),
+      0 0 16px rgba(230, 70, 50, 0.55);
+  }
+}
+
+@keyframes opp-flash {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
