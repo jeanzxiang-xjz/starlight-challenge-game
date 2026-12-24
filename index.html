@@ -53,10 +53,11 @@
 
         <button class="opp-panel" id="opp-panel" hidden type="button" aria-label="对手画面，点击折叠或展开">
           <div class="opp-head">
-            <span id="opp-level">对手 · 第 1 关</span>
-            <b id="opp-score">0</b><span id="opp-max">/80</span>
+            <span id="opp-level">对手 · 1关</span>
+            <span class="opp-scoreline"><b id="opp-score">0</b><span id="opp-max">/80</span></span>
           </div>
-          <canvas id="opp-canvas" width="134" height="168"></canvas>
+          <div class="opp-meter" aria-hidden="true"><i id="opp-meter-fill"></i></div>
+          <canvas id="opp-canvas" width="134" height="148"></canvas>
           <div class="opp-flash" id="opp-flash" hidden></div>
         </button>
         <div class="jam-toast" id="jam-toast" hidden></div>
@@ -103,7 +104,7 @@
             <button class="start-btn alt" id="btn-battle">
               <span>双人对战</span>
             </button>
-            <p class="start-hint">♪ 背景音乐 · 长按「震一震」蓄力大震</p>
+            <p class="start-hint"><svg class="hint-note" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.2 12.4a2.1 2.1 0 1 1-1.5-2V4.2l7.2-1.6v7.3a2.1 2.1 0 1 1-1.5-2V5.1L6.2 6.1z" fill="currentColor"/></svg><span>背景音乐 · 长按「震一震」蓄力大震</span></p>
           </div>
         </div>
 

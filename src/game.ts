@@ -136,6 +136,8 @@ export class Game {
   private runId = 0;
   /** Left end of the progress bar; pushed right when the score text grows to 3+ digits. */
   barX0 = LAYOUT.bar.x0;
+  /** Right end of the progress bar; pulled left in battle so it stops before the opponent window. */
+  barX1 = LAYOUT.bar.x1;
   /** 0..1 while the shake button is being charged; drives the anticipation tremble. */
   charge = 0;
   private lastShakeAt = -1e9;
@@ -445,7 +447,7 @@ export class Game {
       this.twinkleT -= dt;
       if (this.twinkleT <= 0) {
         this.twinkleT = 0.18 + Math.random() * 0.2;
-        const bx = this.barX0 + (LAYOUT.bar.x1 - this.barX0) * this.displayProgress;
+        const bx = this.barX0 + (this.barX1 - this.barX0) * this.displayProgress;
         this.effects.twinkle(bx, LAYOUT.bar.y);
       }
     }

@@ -114,6 +114,19 @@ function syncLevelUi() {
   $('level-chip').textContent = `第 ${i + 1}/${LEVELS.length} 关`;
   $('score-max').textContent = `/${LEVELS[i].target}`;
   renderScore(game.score);
+  syncBattleBar();
+}
+
+/** In battle the progress bar must end before the opponent window, including the gold star. */
+function syncBattleBar() {
+  if (!battleLive) {
+    game.barX1 = LAYOUT.bar.x1;
+    return;
+  }
+  const panel = oppPanel.getBoundingClientRect();
+  const stageBox = stage.getBoundingClientRect();
+  const panelLeft = (panel.left - stageBox.left) / scale;
+  game.barX1 = Math.max(game.barX0 + 80, Math.min(LAYOUT.bar.x1, panelLeft - 28));
 }
 
 let toastTimer = 0;
@@ -429,6 +442,7 @@ function setBattleChrome(on: boolean) {
   oppPanel.hidden = !on;
   $('series-chip').hidden = !on;
   $('btn-records').hidden = on;
+  syncBattleBar();
   if (!on) {
     oppSnap = null;
     drawMiniBoard(oppCanvas, null, 0);
@@ -515,10 +529,12 @@ function ensureBattle() {
     onSnap(snap) {
       oppSnap = snap;
       if (!snap) return;
-      $('opp-level').textContent = `对手 · 第 ${snap.lv + 1} 关`;
+      $('opp-level').textContent = `对手 · ${snap.lv + 1}关`;
       $('opp-score').textContent = String(snap.sc);
       $('opp-max').textContent = `/${snap.tg}`;
-      oppPanel.classList.toggle('hot', snap.tg > 0 && snap.sc / snap.tg >= 0.8 && !snap.cl);
+      const pct = snap.tg > 0 ? Math.max(0, Math.min(1, snap.sc / snap.tg)) : 0;
+      $('opp-meter-fill').style.width = `${Math.round(pct * 100)}%`;
+      oppPanel.classList.toggle('hot', pct >= 0.8 && !snap.cl);
       if (!oppCollapsed) drawMiniBoard(oppCanvas, snap, snap.lv);
     },
     onJam(kind, pts) {
@@ -677,6 +693,7 @@ function layout() {
   barTop = LAYOUT.buttonY - 48 + (designH - DESIGN_H) * 0.35;
   bottomBar.style.top = `${barTop}px`;
   game.renderer.resize(scale, designH, Math.min(window.devicePixelRatio || 1, 3));
+  if (battleLive) syncBattleBar();
   if (battleLive && !oppCollapsed) drawMiniBoard(oppCanvas, oppSnap, oppSnap?.lv ?? game.levelIndex);
 }
 
