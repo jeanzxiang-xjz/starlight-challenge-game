@@ -135,7 +135,7 @@ export class Renderer {
 
     this.drawDangerLine(ctx);
     this.drawProgress(ctx);
-    this.drawGift(ctx);
+    if (!g.battleMode) this.drawGift(ctx);
 
     ctx.save();
     const s = g.effects.shake + g.charge * 2.6;
@@ -179,8 +179,9 @@ export class Renderer {
 
   private drawProgress(ctx: Ctx) {
     const g = this.game;
-    const { x1, y, h } = LAYOUT.bar;
+    const { y, h } = LAYOUT.bar;
     const x0 = g.barX0;
+    const x1 = g.barX1;
     const fx = x0 + (x1 - x0) * g.displayProgress;
     ctx.save();
     ctx.lineCap = 'round';
