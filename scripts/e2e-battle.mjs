@@ -97,6 +97,25 @@ const seeds = await Promise.all([
 ]);
 check(JSON.stringify(seeds[0]) === JSON.stringify(seeds[1]), `shared drop seed produced the same first piece (${JSON.stringify(seeds[0])})`);
 
+async function upcoming(page, n) {
+  return page.evaluate(async (count) => {
+    const q = window.__starlight;
+    const seq = [];
+    for (let i = 0; i < count; i++) {
+      q.held = null;
+      q.nextSpawnAt = 0;
+      const start = performance.now();
+      while (!q.held && performance.now() - start < 800) await new Promise((r) => requestAnimationFrame(r));
+      seq.push(q.held ? JSON.parse(JSON.stringify(q.held)) : null);
+    }
+    return seq;
+  }, n);
+}
+const seqHost = await upcoming(host.page, 12);
+const seqGuest = await upcoming(guest.page, 12);
+check(JSON.stringify(seqHost) === JSON.stringify(seqGuest), 'battle drop sequences match across both peers');
+check(seqHost.every((h) => h && (h.kind === 'pair' || h.tier === 0 || h.tier === 1)), 'battle drops stay within level-1 and level-2');
+
 // drop a star on host and confirm guest mini score/board updates
 await host.page.evaluate(() => {
   const q = window.__starlight;
@@ -113,26 +132,41 @@ await guest.page.waitForFunction(() => Number(document.getElementById('opp-score
 await guest.page.waitForTimeout(800);
 await shot(guest.page, '06-guest-sees-host-mini');
 
-// burst on host -> guest receives light jam + extra star
+// burst on host -> guest receives light jam + a row of stars
 const before = await guest.page.evaluate(() => window.__starlight.pieces.length);
 await host.page.evaluate(() => {
   const q = window.__starlight;
   q.events.onBurst(16, 'orange');
 });
-await guest.page.waitForFunction((n) => window.__starlight.pieces.length >= n + 1, before, { timeout: 4000 });
-await guest.page.waitForTimeout(200);
+await guest.page.waitForFunction(() => window.__starlight.lastJamSpawned >= 5, null, { timeout: 4000 });
+await guest.page.waitForTimeout(180);
 await shot(guest.page, '07-recv-jam');
+await shot(host.page, '07b-attacker-mini');
 const after = await guest.page.evaluate(() => ({
   pieces: window.__starlight.pieces.length,
+  over: window.__starlight.over,
+  dangerMs: window.__starlight.dangerMs,
   toast: document.getElementById('jam-toast')?.textContent || '',
+  fresh: window.__starlight.pieces.filter((p) => window.__starlight.time - p.bornAt < 400).length,
   escaped: window.__starlight.pieces.some((p) => {
     const { x, y } = p.part.position;
-    return x < p.r - 8 || x > 592 - p.r + 8 || y < 160;
+    return x < p.r - 8 || x > 592 - p.r + 8 || y < 150;
   }),
 }));
-check(after.pieces >= before + 1, `interference added a star (${before} -> ${after.pieces})`);
-check(after.toast.includes('干扰'), `receiver saw jam toast (${after.toast})`);
+const miniCount = await host.page.evaluate(() => window.__starlightBattle?.() ? document.getElementById('opp-score')?.textContent : null);
+const spawned = await guest.page.evaluate(() => window.__starlight.lastJamSpawned);
+check(spawned === 5, `interference dropped a row of 5 (spawned ${spawned}, board ${before} -> ${after.pieces})`);
+check(after.pieces > before, `receiver board grew after the row drop (${before} -> ${after.pieces})`);
+check(after.toast.includes('一排星星'), `receiver saw row jam toast (${after.toast})`);
 check(!after.escaped, 'interference did not fling stars out of the box');
+check(!after.over && after.dangerMs < 900, `row drop did not instantly overflow (dangerMs ${Math.round(after.dangerMs)})`);
+await host.page.waitForFunction((n) => {
+  const snapPieces = window.__starlight.pieces.length;
+  return snapPieces >= 0 && Number(document.getElementById('opp-score')?.textContent || '0') >= 0;
+}, before, { timeout: 2000 });
+await host.page.waitForFunction((n) => (window.__starlightBattle?.()?.lastSnap?.ps?.length || 0) > n, before, { timeout: 3000 });
+const miniPieces = await host.page.evaluate(() => window.__starlightBattle?.()?.lastSnap?.ps?.length || 0);
+check(miniPieces > before, `attacker mini-window snapshot grew after the row drop (${before} -> ${miniPieces})`);
 
 async function winRound(winner, loser) {
   await winner.page.evaluate(() => {

@@ -68,7 +68,10 @@ export function drawMiniBoard(canvas: HTMLCanvasElement, snap: Snapshot | null, 
 
   if (snap.hk && snap.hc.length) {
     const y = LAYOUT.heldY;
-    if (snap.hk === 1) drawStar(ctx, snap.hc[0], 0, snap.hx, y, TIERS[0].radius);
+    if (snap.hk === 1) {
+      const tier = Math.max(0, Math.min(1, snap.ht ?? 0));
+      drawStar(ctx, snap.hc[0], tier, snap.hx, y, TIERS[tier].radius);
+    }
     else {
       drawStar(ctx, snap.hc[0], 0, snap.hx - 31, y, TIERS[0].radius);
       drawStar(ctx, snap.hc[1], 0, snap.hx + 31, y, TIERS[0].radius);

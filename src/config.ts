@@ -87,6 +87,10 @@ export const TIERS: TierDef[] = [
   { radius: 63, shape: 'donut', content: 0.92, mergeScore: 16 },
 ];
 export const MAX_TIER = TIERS.length - 1;
+/** Chance a single held drop is a level-2 star. Pairs stay level-1. Never level-3. */
+export const LEVEL2_DROP_CHANCE = 0.3;
+/** Stars dropped on the opponent after a third-merge burst. */
+export const JAM_ROW_SIZE = 5;
 
 export const PAIR_OFFSET = 31;
 

@@ -1,10 +1,13 @@
 import Matter from 'matter-js';
 import {
+  COLORS,
   COMBO_WINDOW_MS,
   DANGER_LOSE_MS,
   DANGER_WARN_MS,
   DESIGN_W,
   DROP_COOLDOWN_MS,
+  JAM_ROW_SIZE,
+  LEVEL2_DROP_CHANCE,
   MERGE_CHAIN_DELAY_MS,
   LAYOUT,
   LEVELS,
@@ -74,8 +77,15 @@ export interface Ghost {
 }
 
 export type Held =
-  | { kind: 'single'; colors: [ColorId] }
+  | { kind: 'single'; colors: [ColorId]; tier?: number }
   | { kind: 'pair'; colors: [ColorId, ColorId] };
+
+export interface JamStar {
+  c: ColorId;
+  t: number;
+  x: number;
+  y: number;
+}
 
 export interface GameEvents {
   onScore(score: number): void;
@@ -152,6 +162,8 @@ export class Game {
   /** Drop-sequence RNG; battle rounds replace Math.random with a shared seed. */
   rng: () => number = Math.random;
   battleMode = false;
+  /** Stars created by the latest interfere() call, before any merges. */
+  lastJamSpawned = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -476,7 +488,8 @@ export class Game {
       this.lastColors.push(a, b);
     } else {
       const c = this.pickColor();
-      this.held = { kind: 'single', colors: [c] };
+      const tier = this.rng() < LEVEL2_DROP_CHANCE ? 1 : 0;
+      this.held = { kind: 'single', colors: [c], tier };
       this.lastColors.push(c);
     }
     this.lastColors = this.lastColors.slice(-4);
@@ -488,8 +501,9 @@ export class Game {
   }
 
   heldExtent() {
-    const r = TIERS[0].radius;
-    return this.held?.kind === 'pair' ? PAIR_OFFSET + r : r;
+    if (this.held?.kind === 'pair') return PAIR_OFFSET + TIERS[0].radius;
+    const tier = this.held?.kind === 'single' ? (this.held.tier ?? 0) : 0;
+    return TIERS[Math.max(0, Math.min(1, tier))].radius;
   }
 
   private clampHeldX(x: number) {
@@ -533,10 +547,11 @@ export class Game {
     if (!this.held || this.over || this.cleared || this.paused || this.heldPop < 0.75) return;
     const x = this.clampHeldX(this.heldTargetX);
     const y = LAYOUT.heldY;
+    const tier = this.held.kind === 'single' ? Math.max(0, Math.min(1, this.held.tier ?? 0)) : 0;
     const spawned =
       this.held.kind === 'pair'
         ? this.addPair(this.held.colors, x, y)
-        : [this.addSingle(this.held.colors[0], 0, x, y)];
+        : [this.addSingle(this.held.colors[0], tier, x, y)];
     for (const p of spawned) {
       p.bornAt = this.time;
       p.pop = 1.06;
@@ -913,6 +928,7 @@ export class Game {
       cl: this.cleared,
       hx: Math.round(this.heldX),
       hk: (!this.held ? 0 : this.held.kind === 'single' ? 1 : 2) as 0 | 1 | 2,
+      ht: this.held?.kind === 'single' ? (this.held.tier ?? 0) : 0,
       hc: this.held ? [...this.held.colors] : [],
       ps: this.pieces
         .filter((p) => !p.dead)
@@ -928,10 +944,32 @@ export class Game {
   }
 
   /**
-   * Incoming battle干扰: a light board tremble plus one small star dropped in from the top.
-   * Weaker than a 震一震 tap, with a hard speed cap so stars stay inside the box.
+   * Build a jam row without touching the shared drop RNG, so battle drop order stays aligned.
+   * The burst message carries this row to the opponent.
    */
-  interfere(color: ColorId) {
+  makeJamRow(): JamStar[] {
+    const n = JAM_ROW_SIZE;
+    const margin = 54;
+    const span = DESIGN_W - margin * 2;
+    const row: JamStar[] = [];
+    for (let i = 0; i < n; i++) {
+      const tier = Math.random() < LEVEL2_DROP_CHANCE ? 1 : 0;
+      const color = COLORS[(Math.random() * COLORS.length) | 0];
+      const base = margin + (span * i) / (n - 1);
+      const jitter = (Math.random() * 2 - 1) * 9;
+      const r = TIERS[tier].radius;
+      const x = Math.min(DESIGN_W - r - 6, Math.max(r + 6, base + jitter));
+      const y = LAYOUT.playTop + r + 4 + (i % 2) * 28;
+      row.push({ c: color, t: tier, x: Math.round(x), y: Math.round(y) });
+    }
+    return row;
+  }
+
+  /**
+   * Incoming battle干扰: a light board tremble plus a row of stars falling in from the top.
+   * New stars keep the normal drop grace, so the overflow timer does not start while they fall.
+   */
+  interfere(row: JamStar[]) {
     if (this.over || this.cleared) return;
     this.effects.shake = Math.max(this.effects.shake, 4.2);
     const maxStep = 6.5;
@@ -951,12 +989,16 @@ export class Game {
       }
       Body.setVelocity(owner, { x: nx, y: ny });
     }
-    const r = TIERS[0].radius;
-    const x = r + 8 + Math.random() * (DESIGN_W - 2 * r - 16);
-    const y = LAYOUT.playTop + r + 10;
-    const star = this.addSingle(color, 0, x, y);
-    star.pop = 1.08;
-    Body.setVelocity(star.part, { x: 0, y: 1.1 });
+    this.lastJamSpawned = 0;
+    for (const star of row) {
+      const tier = Math.max(0, Math.min(1, star.t | 0));
+      const piece = this.addSingle(star.c, tier, star.x, star.y);
+      piece.bornAt = this.time;
+      piece.landed = false;
+      piece.pop = 1.08;
+      Body.setVelocity(piece.part, { x: 0, y: 1.1 });
+      this.lastJamSpawned++;
+    }
     sfx.recvJam();
   }
 }

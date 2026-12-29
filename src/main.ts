@@ -539,8 +539,8 @@ function ensureBattle() {
     },
     onJam(kind, pts) {
       jamToast.hidden = false;
-      jamToast.textContent = kind === 'send' ? `爆星干扰已发出！+${pts ?? 16}` : '受到干扰！棋盘轻震并多了一颗小星';
-      window.setTimeout(() => (jamToast.hidden = true), 1200);
+      jamToast.textContent = kind === 'send' ? `爆星干扰已发出！+${pts ?? 16}` : '受到干扰！棋盘轻震并落下一排星星';
+      window.setTimeout(() => (jamToast.hidden = true), 1800);
       if (kind === 'recv') {
         const flash = $('opp-flash');
         flash.hidden = false;

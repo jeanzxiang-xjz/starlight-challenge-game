@@ -18,7 +18,16 @@ export interface Snapshot {
   hx: number;
   hk: 0 | 1 | 2;
   hc: ColorId[];
+  /** Held single-star tier; pairs stay 0. */
+  ht?: number;
   ps: SnapPiece[];
+}
+
+export interface JamStar {
+  c: ColorId;
+  t: number;
+  x: number;
+  y: number;
 }
 
 export type BattleMsg =
@@ -28,7 +37,7 @@ export type BattleMsg =
   | { t: 'match'; seed: number; round: number; hostWins: number; guestWins: number }
   | { t: 'go'; round: number; seed: number }
   | { t: 'snap'; s: Snapshot }
-  | { t: 'burst'; pts: number; color: ColorId }
+  | { t: 'burst'; pts: number; color: ColorId; row: JamStar[] }
   | { t: 'clear'; elapsed: number; score: number }
   | { t: 'overflow'; score: number }
   | {
