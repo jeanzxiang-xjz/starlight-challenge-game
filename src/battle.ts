@@ -1,4 +1,4 @@
-import { COLORS, LEVELS, type ColorId } from './config';
+import { LEVELS, type ColorId } from './config';
 import type { Game } from './game';
 import { BattleLink, NetError } from './net/peer';
 import type { BattleMsg, Snapshot } from './net/protocol';
@@ -186,7 +186,7 @@ export class BattleMatch {
 
   noteBurst(pts: number, color: ColorId) {
     if (!this.active || !this.playing || this.roundOver) return;
-    this.link.send({ t: 'burst', pts, color });
+    this.link.send({ t: 'burst', pts, color, row: this.game.makeJamRow() });
     this.ui.onJam('send', pts);
     sfx.sendJam();
   }
@@ -319,7 +319,8 @@ export class BattleMatch {
         break;
       case 'burst':
         if (this.playing && !this.roundOver) {
-          this.game.interfere(msg.color || COLORS[(Math.random() * COLORS.length) | 0]);
+          const row = Array.isArray(msg.row) && msg.row.length ? msg.row : this.game.makeJamRow();
+          this.game.interfere(row);
           this.ui.onJam('recv', msg.pts);
         }
         break;

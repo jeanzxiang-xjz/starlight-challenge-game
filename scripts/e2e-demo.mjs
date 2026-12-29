@@ -178,6 +178,49 @@ await shot('01a-level1-intro-toast');
 await page.waitForTimeout(2000);
 await shot('01-level1-initial');
 await expectFreshLevel(1, 'level 1 start');
+const dropSample = await g(async () => {
+  const q = window.__starlight;
+  let single = 0, level2 = 0, pair = 0, bad = 0;
+  for (let i = 0; i < 80; i++) {
+    q.held = null;
+    q.nextSpawnAt = 0;
+    const start = performance.now();
+    while (!q.held && performance.now() - start < 500) await new Promise((r) => requestAnimationFrame(r));
+    if (!q.held) { bad++; continue; }
+    if (q.held.kind === 'pair') pair++;
+    else {
+      single++;
+      const tier = q.held.tier ?? 0;
+      if (tier === 1) level2++;
+      if (tier > 1) bad++;
+    }
+  }
+  return { single, level2, pair, bad, ratio: single ? level2 / single : 0 };
+});
+console.log('drop sample', JSON.stringify(dropSample));
+check(dropSample.bad === 0 && dropSample.single > 40, 'sampled held drops without invalid tiers');
+check(dropSample.ratio >= 0.15 && dropSample.ratio <= 0.5, `level-2 drop ratio ${dropSample.ratio.toFixed(2)} is near 0.30`);
+const mergeOk = await g(() => {
+  const q = window.__starlight;
+  q.mergesEnabled = true;
+  const a = q.addSingle('teal', 1, 180, 520);
+  const b = q.addSingle('teal', 1, 230, 520);
+  a.bornAt = -10000;
+  b.bornAt = -10000;
+  for (let i = 0; i < 90; i++) q.frame(1 / 60);
+  const made = q.pieces.some((p) => p.color === 'teal' && p.tier === 2);
+  const c = q.addSingle('pink', 2, 300, 500);
+  const d = q.addSingle('pink', 2, 360, 500);
+  c.bornAt = -10000;
+  d.bornAt = -10000;
+  const before = q.score;
+  for (let i = 0; i < 90; i++) q.frame(1 / 60);
+  return { made, burstScore: q.score - before, hollowGone: !q.pieces.includes(c) && !q.pieces.includes(d) };
+});
+check(mergeOk.made, 'two level-2 stars merge into level-3');
+check(mergeOk.burstScore >= 16 && mergeOk.hollowGone, `third-merge burst still scores (${mergeOk.burstScore})`);
+await g(() => window.__starlight.reset());
+await expectFreshLevel(1, 'level 1 after drop checks');
 
 // aim: drag the held sparkle left and right along the launch line, then drop on the teal sparkle that tops the
 // level's teal ladder (sparkle -> star -> hollow star -> burst)

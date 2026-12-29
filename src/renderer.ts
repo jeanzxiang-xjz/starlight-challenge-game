@@ -347,14 +347,16 @@ export class Renderer {
   private drawHeld(ctx: Ctx) {
     const g = this.game;
     if (!g.held) return;
-    const r = TIERS[0].radius;
     const bob = Math.sin(g.time / 420) * 1.6;
     const pop = Math.max(0, g.heldPop);
     const y = LAYOUT.heldY + bob;
     const tilt = Math.max(-0.25, Math.min(0.25, (g.heldTargetX - g.heldX) * 0.006));
     if (g.held.kind === 'single') {
-      this.drawPiece(ctx, g.held.colors[0], 0, g.heldX, y, r, tilt, 0, 0, pop, 0, 0, 1);
+      const tier = Math.max(0, Math.min(1, g.held.tier ?? 0));
+      const r = TIERS[tier].radius;
+      this.drawPiece(ctx, g.held.colors[0], tier, g.heldX, y, r, tilt, 0, 0, pop, 0, 0, 1);
     } else {
+      const r = TIERS[0].radius;
       ctx.save();
       ctx.translate(g.heldX, y);
       ctx.rotate(tilt * 0.5);
